@@ -13,7 +13,7 @@ Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with
 ### 1. Clone and install
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/Flit-PKM/flit_core
 cd flit_core
 uv sync --extra dev
 ```
@@ -226,4 +226,4 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 
 ## License
 
-See repository license.
+MIT. See [LICENSE](LICENSE).
