@@ -8,16 +8,8 @@ from models.relationship import RelationshipType
 
 
 class RelationshipBase(BaseModel):
-    note_a_id: int = Field(
-        ...,
-        description="ID of the first note in the relationship",
-        examples=[1, 42]
-    )
-    note_b_id: int = Field(
-        ...,
-        description="ID of the second note in the relationship",
-        examples=[2, 43]
-    )
+    note_a_id: str = Field(..., description="ULID of the first note")
+    note_b_id: str = Field(..., description="ULID of the second note")
     type: RelationshipType = Field(
         ...,
         description="Type of relationship: FOLLOWS_ON, SIMILAR_TO, CONTRADICTS, REFERENCES, or RELATED_TO",

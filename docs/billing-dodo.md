@@ -58,7 +58,7 @@ Webhooks use the [Standard Webhooks](https://standardwebhooks.com/) spec. The ba
 
 ## Entitlement
 
-When billing is configured (`DODO_PAYMENTS_API_KEY` plus at least one plan product ID), sync (`/api/sync/*`) and MCP usage require `plan_subscriptions.status == active` or a non-expired access-code grant.
+When billing is configured (`DODO_PAYMENTS_API_KEY` plus at least one plan product ID), sync (`/api/v2/sync/*`) and MCP usage require `plan_subscriptions.status == active` or a non-expired access-code grant.
 
 Subscription states from Dodo: `active`, `on_hold`, `cancelled`, `expired`, `pending`. Only `active` grants access.
 

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, Text
+from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
 
 
 class NoteSearch(Base):
-    """Search index for notes. One row per note; hard-deleted when note is soft-deleted."""
+    """Search index for notes. Removed when note is deleted."""
 
     __tablename__ = "notesearch"
 
-    note_id: Mapped[int] = mapped_column(
-        ForeignKey("notes.id"),
+    note_id: Mapped[str] = mapped_column(
+        ForeignKey("notes.id", ondelete="CASCADE"),
         primary_key=True,
     )
     user_id: Mapped[int] = mapped_column(

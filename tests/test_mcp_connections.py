@@ -17,7 +17,15 @@ from service.mcp_oauth import (
     set_pending_user,
 )
 from service.user import create_user
-from test_mcp import _mcp_headers
+from flit_mcp.scopes import SCOPE_READ_ONLY
+
+
+def _mcp_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-06-18",
+    }
 
 
 def _login(test_client, email: str, password: str) -> str:
@@ -44,7 +52,7 @@ async def _oauth_tokens_via_pkce(
         client_id="mcp-dev",
         redirect_uri="http://127.0.0.1:8080/oauth/callback",
         resource="http://testserver/mcp",
-        scope="read",
+        scope=SCOPE_READ_ONLY,
         code_challenge=challenge,
         code_challenge_method="S256",
     )
@@ -92,7 +100,7 @@ async def test_list_mcp_connections_after_oauth(
     conn = connections[0]
     assert conn["client_id"] == "mcp-dev"
     assert conn["client_name"] == "MCP Development Client"
-    assert conn["scopes"] == "read"
+    assert conn["scopes"] == SCOPE_READ_ONLY
     assert "expires_at" in conn
 
 

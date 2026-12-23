@@ -2,33 +2,31 @@
 
 from __future__ import annotations
 
-from flit_mcp.auth.contextvar import mcp_auth_ctx_var
+from flit_mcp.auth.contextvar import get_current_mcp_auth
 
-# Tools that mutate PKM data; hidden from tools/list when token has read-only scope.
-MCP_WRITE_TOOL_NAMES: frozenset[str] = frozenset(
-    {
-        "create_note",
-        "update_note",
-        "append_to_note",
-        "delete_note",
-        "create_category",
-        "update_category",
-        "delete_category",
-        "create_relationship",
-        "delete_relationship",
-        "link_note_to_category",
-        "unlink_note_from_category",
-    }
-)
+MCP_MUTATION_TOOLS = frozenset({"write", "comment"})
+MCP_APPLY_ONLY = frozenset({"write"})
 
 
 def mcp_tool_filter(_is_oauth_connection: bool) -> list[str] | None:
-    """Exclude write tools from tools/list when the token is read-only.
-
-    Uses auth context set by the MCP auth validator on the same request.
-    tools/call still enforces require_mcp_write for defense in depth.
-    """
-    ctx = mcp_auth_ctx_var.get()
-    if ctx is None or ctx.allows_write():
+    ctx = get_current_mcp_auth()
+    if ctx is None:
         return None
-    return sorted(MCP_WRITE_TOOL_NAMES)
+    hidden: list[str] = []
+    if not ctx.allows_propose():
+        hidden.extend(MCP_MUTATION_TOOLS)
+    elif not ctx.allows_apply():
+        # write still listed but apply mode downgrades at runtime
+        pass
+    if not ctx.allows_read():
+        return sorted(
+            {
+                "search",
+                "read",
+                "changes",
+                "review",
+                "write",
+                "comment",
+            }
+        )
+    return sorted(hidden) if hidden else None

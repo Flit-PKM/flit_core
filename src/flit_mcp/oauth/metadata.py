@@ -9,7 +9,7 @@ def oauth_protected_resource_metadata() -> dict:
     return {
         "resource": f"{issuer}/mcp",
         "authorization_servers": [issuer],
-        "scopes_supported": ["read", "read write"],
+        "scopes_supported": ["notes:read", "notes:propose", "notes:apply"],
         "bearer_methods_supported": ["header"],
     }
 
@@ -25,7 +25,7 @@ def oauth_authorization_server_metadata() -> dict:
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_post"],
-        "scopes_supported": ["read", "read write"],
+        "scopes_supported": ["notes:read", "notes:propose", "notes:apply"],
         "client_id_metadata_document_supported": True,
     }
     if dcr_enabled():

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, func
+from sqlalchemy import ForeignKey, Integer, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -11,17 +11,15 @@ from .base import Base
 class NoteCategory(Base):
     __tablename__ = "note_categories"
 
-    note_id: Mapped[int] = mapped_column(
+    note_id: Mapped[str] = mapped_column(
         ForeignKey("notes.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
-    category_id: Mapped[int] = mapped_column(
+    category_id: Mapped[str] = mapped_column(
         ForeignKey("categories.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
-    version: Mapped[int] = mapped_column(nullable=False, default=1)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), nullable=False
     )

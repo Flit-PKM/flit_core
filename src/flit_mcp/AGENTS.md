@@ -4,9 +4,9 @@ MCP JSON-RPC tools/resources and OAuth authorization-server HTML/HTTP.
 
 ## File map
 
-- `tools/pkm.py` — tool implementations (god module)
+- `tools/pkm.py` — six v2 tools: search, read, write, comment, changes, review
 - `oauth/` — authorize/consent/token, CIMD, DCR, HTML
-- `auth/` — resolve MCP Bearer/API key; `require_mcp_write`
+- `auth/` — resolve MCP Bearer/API key; `require_mcp_read` / `require_mcp_propose` / `require_mcp_apply`
 - `rate_limit.py` — process-local sliding window (`ponytail:`)
 - Entitlement for MCP usage is enforced once in `router_setup._mcp_auth_validator` (JSON-RPC `-32003`)
 
@@ -18,7 +18,7 @@ MCP JSON-RPC tools/resources and OAuth authorization-server HTML/HTTP.
 
 ## Prefer / avoid
 
-- Prefer `get_note_or_404(..., user_id)` via `_get_owned_note` for ownership.
+- Prefer `get_note_or_404(..., user_id)` for ownership.
 - Avoid a second request-state auth path beside the contextvar.
 
 ## See also

@@ -18,9 +18,13 @@ from models.mcp_oauth_authorization_code import (
 )
 from models.mcp_oauth_registered_client import McpOAuthRegisteredClient
 from models.mcp_refresh_token import McpRefreshToken
+from models.comment import Comment
+from models.event import Event
 from models.note import Note
 from models.note_category import NoteCategory
+from models.note_version import NoteVersion
 from models.notesearch import NoteSearch
+from models.proposal import Proposal
 from models.oauth_access_token import OAuthAccessToken
 from models.oauth_refresh_token import OAuthRefreshToken
 from models.plan_subscription import PlanSubscription
@@ -57,6 +61,9 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
     )
     await db.execute(delete(ConnectionCode).where(ConnectionCode.user_id == user_id))
 
+    await db.execute(delete(Event).where(Event.user_id == user_id))
+    await db.execute(delete(Comment).where(Comment.user_id == user_id))
+    await db.execute(delete(Proposal).where(Proposal.user_id == user_id))
     note_ids_result = await db.execute(select(Note.id).where(Note.user_id == user_id))
     note_ids = [row[0] for row in note_ids_result.all()]
     if note_ids:
@@ -68,6 +75,7 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
         )
         await db.execute(delete(NoteCategory).where(NoteCategory.note_id.in_(note_ids)))
         await db.execute(delete(NoteSearch).where(NoteSearch.note_id.in_(note_ids)))
+        await db.execute(delete(NoteVersion).where(NoteVersion.note_id.in_(note_ids)))
     await db.execute(delete(Note).where(Note.user_id == user_id))
     await db.execute(delete(Category).where(Category.user_id == user_id))
     await db.execute(delete(ConnectedApp).where(ConnectedApp.user_id == user_id))

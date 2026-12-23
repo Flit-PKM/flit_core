@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import NotFoundError, ConflictError
 from logging_config import get_logger
+from ids import new_id
 from models.category import Category
 from schemas.category import CategoryCreate, CategoryUpdate
 
@@ -20,6 +21,7 @@ async def create_category(
     """Create a new category for a user."""
     category_dict = data.model_dump()
     category_dict["user_id"] = user_id
+    category_dict["id"] = new_id()
     db_category = Category(**category_dict)
     session.add(db_category)
     try:
@@ -33,7 +35,7 @@ async def create_category(
 
 
 async def get_category(
-    session: AsyncSession, category_id: int, user_id: Optional[int] = None
+    session: AsyncSession, category_id: str, user_id: Optional[int] = None
 ) -> Category | None:
     """Get an active (non-deleted) category by ID, optionally filtering by user_id."""
     query = select(Category).where(
@@ -47,7 +49,7 @@ async def get_category(
 
 
 async def get_category_or_404(
-    session: AsyncSession, category_id: int, user_id: Optional[int] = None
+    session: AsyncSession, category_id: str, user_id: Optional[int] = None
 ) -> Category:
     """Get a category by ID or raise 404, optionally filtering by user_id for ownership verification."""
     category = await get_category(session, category_id, user_id)
@@ -75,7 +77,7 @@ async def get_all_categories(
 
 async def update_category(
     session: AsyncSession,
-    category_id: int,
+    category_id: str,
     data: CategoryUpdate,
     user_id: int,
 ) -> Category:
@@ -95,7 +97,7 @@ async def update_category(
 
 
 async def delete_category(
-    session: AsyncSession, category_id: int, user_id: int
+    session: AsyncSession, category_id: str, user_id: int
 ) -> None:
     """Soft-delete a category by id and user_id. Idempotent if already soft-deleted."""
     result = await session.execute(

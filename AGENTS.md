@@ -32,13 +32,13 @@ uv run pytest tests -q
 | Migrations | `alembic/` | Schema history |
 | Tests | `tests/` | Async pytest + in-memory SQLite |
 
-God modules (extend carefully / split when touching): `service/sync.py`, `service/billing.py`, `service/mcp_oauth.py`, `flit_mcp/tools/pkm.py`.
+God modules (extend carefully / split when touching): `service/billing.py`, `service/mcp_oauth.py`, `flit_mcp/tools/pkm.py`.
 
 ## Gotchas
 
 - Login JWT `sub` is **email**; OAuth/MCP token `sub` is **user_id** — do not mix deps.
 - Connected-app OAuth access tokens require an active DB row (not JWT-only).
-- Sync note soft-delete must cascade relationships (same as `delete_note`).
+- v2 notes archive via frontmatter `status: archived`; there is no note `is_deleted`.
 - MCP CORS may reflect Origin without credentials; Bearer auth is required for data.
 - Public subscribe/unsubscribe/feedback require Turnstile.
 

@@ -1,16 +1,22 @@
 """Helpers for constructing Note rows in tests."""
 
+from ids import new_id
 from models.note import Note
-from service.note_state_hash import compute_state_hash
+from service.note_markdown import compose_note_body
 
 
 def make_test_note(**kwargs) -> Note:
-    """Build a Note with state_hash set (required for direct test inserts)."""
-    note = Note(**kwargs)
-    note.state_hash = compute_state_hash(
-        title=note.title,
-        content=note.content,
-        pinned=bool(note.pinned),
-        color=note.color or "",
+    body = kwargs.pop("body", None)
+    title = kwargs.pop("title", "Test Note")
+    if body is None:
+        content = kwargs.pop("content", "Test content")
+        body = compose_note_body(markdown_body=content, title=title, status="draft")
+    note_id = kwargs.pop("id", new_id())
+    return Note(
+        id=note_id,
+        title=title,
+        body=body,
+        version=kwargs.pop("version", 1),
+        updated_by=kwargs.pop("updated_by", "user"),
+        **kwargs,
     )
-    return note

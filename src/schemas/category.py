@@ -35,7 +35,7 @@ class CategoryUpdate(BaseModel):
 
 
 class CategoryRead(CategoryBase):
-    id: int = Field(..., description="Unique category identifier", examples=[1, 42])
+    id: str = Field(..., description="ULID category identifier")
     user_id: int = Field(..., description="User ID who owns this category", examples=[1, 42])
     version: int = Field(..., description="Category version number", examples=[1, 2])
     created_at: datetime = Field(..., description="Category creation timestamp", examples=["2024-01-15T10:30:00Z"])

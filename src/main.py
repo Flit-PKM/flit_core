@@ -37,17 +37,18 @@ from routes.oauth import router as oauth_router
 from routes.connected_app import router as connected_app_router
 from routes.connect import router as connect_router
 from routes.app import router as app_router
-from routes.sync import router as sync_router
-from routes.note import router as note_router
-from routes.note_category import router as note_category_router
-from routes.category import router as category_router
-from routes.relationship import router as relationship_router
+from routes.v2 import (
+    comments_v2_router,
+    events_v2_router,
+    notes_v2_router,
+    proposals_v2_router,
+    sync_v2_router,
+)
 from routes.subscription import router as subscription_router
 from routes.feedback import router as feedback_router
 from routes.verify import router as verify_router
 from routes.password_reset import router as password_reset_router
 from routes.billing import router as billing_router
-from routes.vault_markdown import router as vault_markdown_router
 from flit_mcp.openapi import augment_mcp_openapi
 from openapi_augment import augment_core_openapi
 from flit_mcp.setup import register_mcp, register_mcp_openapi
@@ -254,18 +255,16 @@ app.include_router(oauth_router, prefix="/api")
 app.include_router(connected_app_router, prefix="/api")
 app.include_router(connect_router, prefix="/api")
 app.include_router(app_router, prefix="/api")
-app.include_router(sync_router, prefix="/api")
-app.include_router(note_router, prefix="/api")
-app.include_router(note_category_router, prefix="/api")
-app.include_router(category_router, prefix="/api")
-app.include_router(relationship_router, prefix="/api")
+app.include_router(notes_v2_router, prefix="/api")
+app.include_router(proposals_v2_router, prefix="/api")
+app.include_router(comments_v2_router, prefix="/api")
+app.include_router(events_v2_router, prefix="/api")
+app.include_router(sync_v2_router, prefix="/api")
 app.include_router(subscription_router, prefix="/api")
 app.include_router(feedback_router, prefix="/api")
 app.include_router(verify_router, prefix="/api")
 app.include_router(password_reset_router, prefix="/api")
 app.include_router(billing_router, prefix="/api")
-app.include_router(vault_markdown_router, prefix="/api")
-
 # MCP service (protocol, OAuth, API keys) — sibling to /api, not under it
 register_mcp_openapi(app)
 register_mcp(app)

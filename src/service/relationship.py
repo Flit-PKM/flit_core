@@ -16,7 +16,7 @@ from service.note_validation import ensure_active_notes_for_user
 logger = get_logger(__name__)
 
 
-def _peer_note_id(rel: Relationship, note_id: int) -> int:
+def _peer_note_id(rel: Relationship, note_id: str) -> str:
     return rel.note_b_id if rel.note_a_id == note_id else rel.note_a_id
 
 
@@ -53,8 +53,8 @@ async def create_relationship(
 
 async def get_relationship(
     session: AsyncSession,
-    note_a_id: int,
-    note_b_id: int,
+    note_a_id: str,
+    note_b_id: str,
 ) -> Relationship | None:
     """Get an active (non-deleted) relationship by note_a_id and note_b_id."""
     result = await session.execute(
@@ -69,8 +69,8 @@ async def get_relationship(
 
 async def get_relationship_or_404(
     session: AsyncSession,
-    note_a_id: int,
-    note_b_id: int,
+    note_a_id: str,
+    note_b_id: str,
 ) -> Relationship:
     rel = await get_relationship(session, note_a_id, note_b_id)
     if not rel:
@@ -80,7 +80,7 @@ async def get_relationship_or_404(
 
 async def list_relationships_for_note(
     session: AsyncSession,
-    note_id: int,
+    note_id: str,
     *,
     skip: int = 0,
     limit: int = 100,
@@ -103,7 +103,7 @@ async def list_relationships_for_note(
 
 async def filter_relationships_with_active_peers(
     session: AsyncSession,
-    note_id: int,
+    note_id: str,
     user_id: int,
     relationships: List[Relationship],
 ) -> List[Relationship]:
@@ -115,7 +115,6 @@ async def filter_relationships_with_active_peers(
         select(Note.id).where(
             Note.id.in_(other_note_ids),
             Note.user_id == user_id,
-            Note.is_deleted == False,
         )
     )
     active_peer_ids = {row[0] for row in result.all()}
@@ -128,7 +127,7 @@ async def filter_relationships_with_active_peers(
 
 async def soft_delete_relationships_for_note(
     session: AsyncSession,
-    note_id: int,
+    note_id: str,
 ) -> int:
     """Soft-delete all active relationships involving note_id. Returns count updated."""
     result = await session.execute(
@@ -151,8 +150,8 @@ async def soft_delete_relationships_for_note(
 
 async def delete_relationship(
     session: AsyncSession,
-    note_a_id: int,
-    note_b_id: int,
+    note_a_id: str,
+    note_b_id: str,
 ) -> None:
     """Soft-delete a relationship by note_a_id and note_b_id. Idempotent if already soft-deleted."""
     result = await session.execute(
@@ -174,8 +173,8 @@ async def delete_relationship(
 
 async def delete_relationship_for_user(
     session: AsyncSession,
-    note_a_id: int,
-    note_b_id: int,
+    note_a_id: str,
+    note_b_id: str,
     user_id: int,
 ) -> None:
     """Soft-delete a relationship if the user owns at least one endpoint note (incl. deleted)."""
@@ -204,38 +203,5 @@ async def delete_relationship_for_user(
 
 
 async def repair_stale_relationships(session: AsyncSession) -> int:
-    """Soft-delete relationships whose endpoint note is soft-deleted. Returns count repaired."""
-    result = await session.execute(
-        select(Relationship)
-        .join(Note, Note.id == Relationship.note_a_id)
-        .where(
-            Relationship.is_deleted == False,
-            Note.is_deleted == True,
-        )
-    )
-    stale_a = list(result.scalars().all())
-
-    result = await session.execute(
-        select(Relationship)
-        .join(Note, Note.id == Relationship.note_b_id)
-        .where(
-            Relationship.is_deleted == False,
-            Note.is_deleted == True,
-        )
-    )
-    stale_b = list(result.scalars().all())
-
-    seen: set[tuple[int, int]] = set()
-    count = 0
-    for rel in stale_a + stale_b:
-        key = (rel.note_a_id, rel.note_b_id)
-        if key in seen:
-            continue
-        seen.add(key)
-        rel.is_deleted = True
-        rel.version += 1
-        count += 1
-    if count:
-        await session.flush()
-        logger.info("Repaired %s stale relationship(s)", count)
-    return count
+    """No-op in v2 (notes are not soft-deleted)."""
+    return 0

@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class NoteCategoryBase(BaseModel):
-    note_id: int = Field(..., description="ID of the note", examples=[1, 42])
-    category_id: int = Field(..., description="ID of the category", examples=[1, 5])
+    note_id: str = Field(..., description="ULID of the note")
+    category_id: str = Field(..., description="ULID of the category")
 
 
 class NoteCategoryCreate(NoteCategoryBase):

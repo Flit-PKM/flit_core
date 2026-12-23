@@ -1,6 +1,6 @@
 # Flit Core
 
-Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with PostgreSQL, JWT auth, OAuth-style app connections, notes, categories, and sync.
+Backend API for **Flit** (PKM / personal knowledge management). **v2** uses markdown note bodies, MCP propose/review, and `/api/v2/*` REST. See [docs/v2-breaking-changes.md](docs/v2-breaking-changes.md).
 
 ## Requirements
 
@@ -93,11 +93,11 @@ flit_core/
 | OAuth | `/oauth` | Token refresh, revoke |
 | Connected apps | `/connected-apps` | List/revoke sync devices (Flit, Still — not MCP agents) |
 | Apps | `/apps` | Allowed app list (e.g. Flit, Still) |
-| Sync | `/sync` | Sync-related endpoints |
-| Notes | `/notes` | Notes CRUD |
-| Note categories | `/note-categories` | Note category links |
-| Categories | `/categories` | Categories CRUD |
-| Relationships | `/relationships` | Relationship CRUD |
+| Notes v2 | `/v2/notes` | Markdown notes, undo, versions, per-note proposals (login JWT) |
+| Proposals v2 | `/v2/proposals` | Diff view, accept, reject, accept-edited (login JWT) |
+| Comments v2 | `/v2/comments` | Comment threads (login JWT) |
+| Events v2 | `/v2/events` | Event cursor (login JWT) |
+| Sync v2 | `/v2/sync` | Note push, note pull, and event catch-up (connected-app OAuth) |
 | Subscriptions | `/subscriptions` | Subscribe/unsubscribe (Cloudflare Turnstile) |
 | Feedback | `/feedback` | Public feedback (Turnstile); admin list/reply |
 | MCP | `/mcp` | MCP server for agents (JSON-RPC tools + `flit://` resources; separate from `/api`) |
@@ -124,7 +124,7 @@ The OAuth login/consent pages use self-contained HTML/CSS under `src/flit_mcp/oa
 
 Read-only tokens (`scope=read`) only expose read tools in MCP `tools/list`; write tools remain blocked on `tools/call` as well.
 
-**Entitlement (billing):** When Dodo billing is configured, **sync** (`/api/sync/*`) and **MCP usage** (`POST /mcp` with a valid API key or OAuth token) require an active plan subscription or a non-expired access-code grant. App pairing (`POST /api/connect/exchange`), MCP OAuth connect/token issuance, and creating MCP API keys (`POST /mcp/api-keys`) are allowed without entitlement; unentitled users are blocked when they actually sync or call MCP tools.
+**Entitlement (billing):** When Dodo billing is configured, **sync** (`/api/v2/sync/*`) and **MCP usage** (`POST /mcp` with a valid API key or OAuth token) require an active plan subscription or a non-expired access-code grant. App pairing (`POST /api/connect/exchange`), MCP OAuth connect/token issuance, and creating MCP API keys (`POST /mcp/api-keys`) are allowed without entitlement; unentitled users are blocked when they actually sync or call MCP tools.
 
 If a connector shows a **blank popup** and “authenticated” without a Flit login screen, check server logs: you should see `GET /mcp/oauth/authorize`. If you only see `GET /mcp` with **200** and HTML, the request was hitting the SPA before `legacy_sse` was enabled on the MCP router. After a correct connect, `POST /mcp` with a valid token should return tools via `tools/list`; an empty tool list means MCP Bearer auth never succeeded.
 

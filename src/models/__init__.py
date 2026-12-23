@@ -8,9 +8,13 @@ from .email_template import EmailTemplate
 from .feedback import Feedback
 from .feedback_response import FeedbackResponse
 from .newsletter_campaign import NewsletterCampaign, NewsletterStatus
+from .comment import Comment
+from .event import Event
 from .note import Note
 from .note_category import NoteCategory
+from .note_version import NoteVersion
 from .notesearch import NoteSearch
+from .proposal import Proposal, ProposalState
 from .oauth_access_token import OAuthAccessToken
 from .oauth_refresh_token import OAuthRefreshToken
 from .plan_subscription import PlanSubscription

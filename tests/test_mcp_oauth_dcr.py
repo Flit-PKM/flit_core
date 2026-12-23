@@ -216,7 +216,7 @@ async def test_browser_connect_and_token_exchange(
         assert "Authorize access" in login_resp.text
         assert 'name="scope"' in login_resp.text
         assert "Read only" in login_resp.text
-        assert "Read and write" in login_resp.text
+        assert "Read, propose, and apply" in login_resp.text
 
         consent_resp = test_client.post(
             "/mcp/oauth/consent",
@@ -246,7 +246,9 @@ async def test_browser_connect_and_token_exchange(
         assert token_resp.status_code == 200
         token_body = token_resp.json()
         assert "access_token" in token_body
-        assert token_body.get("scope") == "read"
+        from flit_mcp.scopes import SCOPE_READ_ONLY
+
+        assert token_body.get("scope") == SCOPE_READ_ONLY
 
         loaded = await load_registered_oauth_client(test_db_session, registered_client_id)
         assert loaded is not None
@@ -333,7 +335,9 @@ async def test_consent_scope_upgrade_to_read_write(
             },
         )
         assert token_resp.status_code == 200
-        assert token_resp.json().get("scope") == "read write"
+        from flit_mcp.scopes import SCOPE_FULL
+
+        assert token_resp.json().get("scope") == SCOPE_FULL
     finally:
         monkeypatch_billing.undo()
 
@@ -416,7 +420,9 @@ async def test_consent_scope_downgrade_to_read(
             },
         )
         assert token_resp.status_code == 200
-        assert token_resp.json().get("scope") == "read"
+        from flit_mcp.scopes import SCOPE_READ_ONLY
+
+        assert token_resp.json().get("scope") == SCOPE_READ_ONLY
     finally:
         monkeypatch_billing.undo()
 

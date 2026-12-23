@@ -118,7 +118,7 @@ def _rank_note(content: str, query_words: List[str]) -> Tuple[int, float] | None
 
 async def upsert_notesearch(
     session: AsyncSession,
-    note_id: int,
+    note_id: str,
     user_id: int,
     title: str,
     content: str,
@@ -138,7 +138,7 @@ async def upsert_notesearch(
     await session.flush()
 
 
-async def delete_notesearch(session: AsyncSession, note_id: int) -> None:
+async def delete_notesearch(session: AsyncSession, note_id: str) -> None:
     """Hard-delete notesearch row for a note (e.g. on note soft-delete)."""
     await session.execute(delete(NoteSearch).where(NoteSearch.note_id == note_id))
     await session.flush()
@@ -152,7 +152,6 @@ async def search_notes(
     category_name: str | None = None,
     skip: int = 0,
     limit: int = 20,
-    pinned_only: bool = False,
     updated_after: datetime | None = None,
     updated_before: datetime | None = None,
 ) -> List[Note]:
@@ -172,11 +171,8 @@ async def search_notes(
             .where(
                 NoteSearch.user_id == user_id,
                 Note.user_id == user_id,
-                Note.is_deleted == False,
             )
         )
-        if pinned_only:
-            stmt = stmt.where(Note.pinned == True)
         if updated_after is not None:
             stmt = stmt.where(Note.updated_at >= updated_after)
         if updated_before is not None:
@@ -203,16 +199,13 @@ async def search_notes(
 
     # Load candidates with notesearch content and updated_at
     stmt = (
-        select(NoteSearch.note_id, NoteSearch.content, Note.updated_at, Note.pinned)
+        select(NoteSearch.note_id, NoteSearch.content, Note.updated_at)
         .join(Note, Note.id == NoteSearch.note_id)
         .where(
             NoteSearch.user_id == user_id,
             Note.user_id == user_id,
-            Note.is_deleted == False,
         )
     )
-    if pinned_only:
-        stmt = stmt.where(Note.pinned == True)
     if updated_after is not None:
         stmt = stmt.where(Note.updated_at >= updated_after)
     if updated_before is not None:
@@ -232,8 +225,8 @@ async def search_notes(
     result = await session.execute(stmt)
     rows = result.all()
 
-    scored: List[Tuple[int, int, float, datetime | None]] = []
-    for note_id, content, updated_at, _pinned in rows:
+    scored: List[Tuple[str, int, float, datetime | None]] = []
+    for note_id, content, updated_at in rows:
         rank = _rank_note(content, query_words)
         if rank is None:
             continue

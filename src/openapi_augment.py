@@ -31,7 +31,7 @@ curl -s -X POST http://localhost:8000/api/auth/login-json \\
   -d '{"email":"you@example.com","password":"your-password"}'
 
 # List notes (replace TOKEN)
-curl -s http://localhost:8000/api/notes \\
+curl -s http://localhost:8000/api/v2/notes \\
   -H "Authorization: Bearer TOKEN"
 ```
 
@@ -50,11 +50,11 @@ API_TAG_DESCRIPTIONS: dict[str, str] = {
     "users": "Superuser user administration.",
     "admin": "Superuser dashboard, newsletters, and email templates.",
     "access-codes": "Beta/access code create, list, revoke, activate.",
-    "notes": "PKM notes CRUD.",
-    "categories": "Note categories CRUD.",
-    "relationships": "Links between notes.",
-    "note-categories": "Assign categories to notes.",
-    "sync": "Connected-app sync (OAuth Bearer, core_id semantics).",
+    "notes-v2": "Markdown notes, undo, versions, and per-note proposals.",
+    "proposals-v2": "Proposal inbox, diff view, accept, reject, accept-edited.",
+    "comments-v2": "Note comment threads.",
+    "events-v2": "Append-only event feed for the logged-in user.",
+    "sync-v2": "Connected-app note push, pull, and event catch-up.",
     "connect": "Request connection code and exchange for tokens.",
     "connected-apps": "Manage connected applications.",
     "oauth": "OAuth token refresh and revoke.",

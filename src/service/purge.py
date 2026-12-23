@@ -37,8 +37,8 @@ async def purge_soft_deleted_older_than(
 
     result_counts: dict[str, int] = {}
 
+    # ponytail: v2 notes use archived frontmatter, not is_deleted — purge graph tables only.
     for table_name, model in [
-        ("notes", Note),
         ("categories", Category),
         ("relationships", Relationship),
         ("note_categories", NoteCategory),

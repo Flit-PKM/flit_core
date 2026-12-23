@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.password import get_password_hash, verify_password
 from exceptions import NotFoundError, ValidationError
-from flit_mcp.scopes import READ_WRITE_SCOPE, SUPPORTED_SCOPES, normalize_requested_scope
+from flit_mcp.scopes import SUPPORTED_SCOPES, normalize_requested_scope
 from models.mcp_api_key import McpApiKey
 from service.mcp_oauth import MCP_API_KEY_PREFIX
 from utc import utc_naive_now

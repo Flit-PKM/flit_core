@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import NotFoundError, ConflictError
+from ids import new_id
 from logging_config import get_logger
 from models.category import Category
 from models.note import Note
@@ -39,10 +40,41 @@ async def link_note_category(
     return link
 
 
+async def reconcile_tags_to_categories(
+    session: AsyncSession,
+    user_id: int,
+    note_id: str,
+    tags: list[str],
+) -> None:
+    """Create or revive categories named by frontmatter tags and link them to the note."""
+    for raw in tags:
+        name = raw.strip()
+        if not name:
+            continue
+        result = await session.execute(
+            select(Category).where(Category.user_id == user_id, Category.name == name)
+        )
+        category = result.scalar_one_or_none()
+        if category is None:
+            category = Category(id=new_id(), user_id=user_id, name=name)
+            session.add(category)
+            await session.flush()
+        elif category.is_deleted:
+            category.is_deleted = False
+            category.version += 1
+        link = await session.get(NoteCategory, (note_id, category.id))
+        if link is None:
+            session.add(NoteCategory(note_id=note_id, category_id=category.id))
+        elif link.is_deleted:
+            link.is_deleted = False
+            link.version += 1
+    await session.flush()
+
+
 async def get_note_category(
     session: AsyncSession,
-    note_id: int,
-    category_id: int,
+    note_id: str,
+    category_id: str,
 ) -> NoteCategory | None:
     """Get an active (non-deleted) note-category link by note_id and category_id."""
     result = await session.execute(
@@ -57,8 +89,8 @@ async def get_note_category(
 
 async def unlink_note_category(
     session: AsyncSession,
-    note_id: int,
-    category_id: int,
+    note_id: str,
+    category_id: str,
 ) -> None:
     """Soft-delete a note-category link. Idempotent if already soft-deleted."""
     result = await session.execute(
@@ -82,7 +114,7 @@ async def unlink_note_category(
 
 async def list_categories_for_note(
     session: AsyncSession,
-    note_id: int,
+    note_id: str,
 ) -> List[Category]:
     """List active (non-deleted) categories for a note via active note-category links."""
     result = await session.execute(
@@ -99,19 +131,18 @@ async def list_categories_for_note(
 
 async def list_notes_for_category(
     session: AsyncSession,
-    category_id: int,
+    category_id: str,
     *,
     skip: int = 0,
     limit: int = 100,
 ) -> List[Note]:
-    """List active (non-deleted) notes for a category via active note-category links."""
+    """List notes for a category via active note-category links."""
     result = await session.execute(
         select(Note)
         .join(NoteCategory, NoteCategory.note_id == Note.id)
         .where(
             NoteCategory.category_id == category_id,
             NoteCategory.is_deleted == False,
-            Note.is_deleted == False,
         )
         .offset(skip)
         .limit(limit)

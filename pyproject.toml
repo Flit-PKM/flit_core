@@ -24,6 +24,8 @@ dependencies = [
     "requests >=2.32.0",
     "fastapi-mcp-router>=0.3.1",
     "pyyaml>=6.0.0",
+    "python-ulid>=2.7.0",
+    "unidiff>=0.7.5",
 ]
 
 [project.optional-dependencies]
