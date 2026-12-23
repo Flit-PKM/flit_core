@@ -10,7 +10,7 @@ Errors use `{ "detail": "<message>" }` except request validation (`422`, FastAPI
 
 | Surface | Token | How to get it |
 |---------|--------|----------------|
-| Notes, proposals, comments, events, undo | Login JWT | `POST /api/auth/login-json` → `{ "access_token", "token_type": "bearer" }` |
+| Notes, proposals, comments, events, undo, categories, relationships, note-category links | Login JWT | `POST /api/auth/login-json` → `{ "access_token", "token_type": "bearer" }` |
 | Sync v2 | Connected-app OAuth access token | `POST /api/connect/exchange` |
 | MCP | MCP OAuth token or `flit_mcp_…` API key | See [mcp-integration.md](mcp-integration.md) |
 
@@ -161,6 +161,74 @@ Body: `{ "body"?: "...", "resolved"?: true }`
 ```
 
 Event types include `note.created`, `note.updated`, `note.status_changed`, `proposal.created`, `proposal.resolved`, `comment.created`, `comment.updated`.
+
+## Categories (`JWT`)
+
+IDs are ULIDs. Deletes are soft-deletes. Names are unique per user.
+
+### `GET /api/v2/categories?skip=&limit=`
+
+List of `{ id, user_id, name, version, created_at, updated_at, is_deleted }`.
+
+### `POST /api/v2/categories`
+
+Body: `{ "name": "Work" }` → `201`. Duplicate name → `409`.
+
+### `GET /api/v2/categories/{id}`
+
+### `PUT` / `PATCH /api/v2/categories/{id}`
+
+Body: `{ "name": "Projects" }`. Renaming rewrites that tag on notes that currently have the category attached.
+
+### `DELETE /api/v2/categories/{id}` → `204`
+
+Detaches the category from notes and removes the matching frontmatter tag.
+
+### `GET /api/v2/categories/{id}/notes?skip=&limit=`
+
+`{ "notes": [ { "id", "title", "version" } ] }`
+
+## Note categories (`JWT`)
+
+### `POST /api/v2/note-categories`
+
+Body: `{ "note_id", "category_id" }` → `201` `{ note_id, category_id, version, created_at, updated_at, is_deleted }`.
+
+Attach also adds the category name to the note frontmatter `tags`.
+
+### `DELETE /api/v2/note-categories/{note_id}/{category_id}` → `204`
+
+Detach also removes that name from frontmatter `tags`.
+
+### `GET /api/v2/notes/{id}/categories`
+
+List of category objects attached to the note.
+
+On note save, frontmatter `tags` still create or revive matching categories and links. Graph attach/detach keeps tags and links aligned.
+
+## Relationships (`JWT`)
+
+Composite key is `(note_a_id, note_b_id)`. Types: `FOLLOWS_ON`, `SIMILAR_TO`, `CONTRADICTS`, `REFERENCES`, `RELATED_TO`.
+
+### `GET /api/v2/relationships?note_id=`
+
+`note_id` is required. Returns relationships for that note whose peer note is owned by the user.
+
+### `POST /api/v2/relationships`
+
+Body: `{ "note_a_id", "note_b_id", "type" }` → `201`. Same pair again → `409`. A previously deleted pair is revived.
+
+### `GET /api/v2/relationships/{note_a_id}/{note_b_id}`
+
+### `PATCH /api/v2/relationships/{note_a_id}/{note_b_id}`
+
+Body: `{ "type": "REFERENCES" }`
+
+### `DELETE /api/v2/relationships/{note_a_id}/{note_b_id}` → `204`
+
+### `GET /api/v2/notes/{id}/relationships`
+
+Same list as `GET /api/v2/relationships?note_id=`.
 
 ## Sync v2 (connected-app OAuth)
 

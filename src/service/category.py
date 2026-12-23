@@ -84,6 +84,7 @@ async def update_category(
     """Update a category, verifying ownership first."""
     category = await get_category_or_404(session, category_id, user_id)
     payload = data.model_dump(exclude_unset=True)
+    old_name = category.name
     for field, value in payload.items():
         setattr(category, field, value)
     try:
@@ -92,6 +93,26 @@ async def update_category(
             await session.refresh(category)
     except IntegrityError:
         raise ConflictError("Category with this name already exists for this user") from None
+    if category.name != old_name:
+        category.version += 1
+        from service.note_category import list_notes_for_category
+        from service.note_markdown import parse_note_body
+        from service.note_persistence import set_note_tags
+
+        notes = await list_notes_for_category(session, category.id, skip=0, limit=10_000)
+        for note in notes:
+            try:
+                tags = [
+                    category.name if t == old_name else t
+                    for t in parse_note_body(note.body).tags
+                ]
+            except Exception:
+                tags = [category.name]
+            if category.name not in tags:
+                tags.append(category.name)
+            await set_note_tags(session, note, tags)
+        await session.flush()
+        await session.refresh(category)
     logger.info("Category updated: id=%s, user_id=%s", category_id, user_id)
     return category
 
@@ -109,6 +130,14 @@ async def delete_category(
     category = result.scalar_one_or_none()
     if not category:
         raise NotFoundError("Category not found")
+    from service.note_category import list_notes_for_category, unlink_note_category
+
+    notes = await list_notes_for_category(session, category.id, skip=0, limit=10_000)
+    for note in notes:
+        try:
+            await unlink_note_category(session, note.id, category.id)
+        except NotFoundError:
+            continue
     category.is_deleted = True
     category.version += 1
     await session.flush()

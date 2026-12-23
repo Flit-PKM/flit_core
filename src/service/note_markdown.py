@@ -103,6 +103,24 @@ def compose_note_body(
     return f"---\n{header}\n---\n"
 
 
+def replace_note_tags(body: str, tags: list[str]) -> str:
+    """Rewrite frontmatter tags, keeping the rest of the note body."""
+    parsed = parse_note_body(body)
+    extra = {
+        key: value
+        for key, value in parsed.frontmatter.items()
+        if key not in {"status", "title", "notebook", "tags"}
+    }
+    return compose_note_body(
+        markdown_body=parsed.markdown_body,
+        status=parsed.status,
+        title=parsed.title,
+        notebook=parsed.notebook,
+        tags=tags,
+        extra_frontmatter=extra or None,
+    )
+
+
 def extract_search_text(body: str) -> tuple[str, str]:
     """Return (title, searchable text) from a note body."""
     parsed = parse_note_body(body)

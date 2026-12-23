@@ -8,12 +8,15 @@
 
 ## HTTP API removed
 
-- `/api/notes`, `/api/categories`, `/api/relationships`, `/api/sync/*` (v1 compare/push)
-- `/api/vault-markdown/*`
+- `/api/notes`, `/api/sync/*` (v1 compare/push)
+- `/api/vault/markdown-export`, `/api/vault/markdown-import`
+- v1 `/api/categories`, `/api/relationships`, and `/api/note-categories` (integer ids)
 
 ## HTTP API added
 
-- `/api/v2/notes`, `/api/v2/proposals`, `/api/v2/events`, `/api/v2/sync/notes/push`
+- `/api/v2/notes`, `/api/v2/proposals`, `/api/v2/comments`, `/api/v2/events`
+- `/api/v2/categories`, `/api/v2/relationships`, `/api/v2/note-categories`
+- `/api/v2/sync/notes/push`, `/api/v2/sync/notes`, `/api/v2/sync/events`
 
 ## MCP
 

@@ -30,6 +30,16 @@ async def create_relationship(
     await ensure_active_notes_for_user(
         session, [data.note_a_id, data.note_b_id], user_id
     )
+    existing = await session.get(Relationship, (data.note_a_id, data.note_b_id))
+    if existing and not existing.is_deleted:
+        raise ConflictError("Relationship between these notes already exists")
+    if existing:
+        existing.is_deleted = False
+        existing.type = data.type
+        existing.version += 1
+        await session.flush()
+        await session.refresh(existing)
+        return existing
     rel = Relationship(
         note_a_id=data.note_a_id,
         note_b_id=data.note_b_id,
@@ -146,6 +156,22 @@ async def soft_delete_relationships_for_note(
     if rels:
         await session.flush()
     return len(rels)
+
+
+async def update_relationship_type(
+    session: AsyncSession,
+    note_a_id: str,
+    note_b_id: str,
+    rel_type: str,
+    user_id: int,
+) -> Relationship:
+    await ensure_active_notes_for_user(session, [note_a_id, note_b_id], user_id)
+    rel = await get_relationship_or_404(session, note_a_id, note_b_id)
+    rel.type = rel_type
+    rel.version += 1
+    await session.flush()
+    await session.refresh(rel)
+    return rel
 
 
 async def delete_relationship(

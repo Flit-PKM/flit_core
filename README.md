@@ -98,6 +98,9 @@ flit_core/
 | Comments v2 | `/v2/comments` | Comment threads (login JWT) |
 | Events v2 | `/v2/events` | Event cursor (login JWT) |
 | Sync v2 | `/v2/sync` | Note push, note pull, and event catch-up (connected-app OAuth) |
+| Categories v2 | `/v2/categories` | Category list, create, rename, delete (login JWT) |
+| Relationships v2 | `/v2/relationships` | Typed note links (login JWT) |
+| Note categories v2 | `/v2/note-categories` | Attach or detach a category on a note (login JWT) |
 | Subscriptions | `/subscriptions` | Subscribe/unsubscribe (Cloudflare Turnstile) |
 | Feedback | `/feedback` | Public feedback (Turnstile); admin list/reply |
 | MCP | `/mcp` | MCP server for agents (JSON-RPC tools + `flit://` resources; separate from `/api`) |

@@ -38,10 +38,13 @@ from routes.connected_app import router as connected_app_router
 from routes.connect import router as connect_router
 from routes.app import router as app_router
 from routes.v2 import (
+    categories_v2_router,
     comments_v2_router,
     events_v2_router,
+    note_categories_v2_router,
     notes_v2_router,
     proposals_v2_router,
+    relationships_v2_router,
     sync_v2_router,
 )
 from routes.subscription import router as subscription_router
@@ -259,6 +262,9 @@ app.include_router(notes_v2_router, prefix="/api")
 app.include_router(proposals_v2_router, prefix="/api")
 app.include_router(comments_v2_router, prefix="/api")
 app.include_router(events_v2_router, prefix="/api")
+app.include_router(categories_v2_router, prefix="/api")
+app.include_router(relationships_v2_router, prefix="/api")
+app.include_router(note_categories_v2_router, prefix="/api")
 app.include_router(sync_v2_router, prefix="/api")
 app.include_router(subscription_router, prefix="/api")
 app.include_router(feedback_router, prefix="/api")

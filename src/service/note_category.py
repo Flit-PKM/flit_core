@@ -28,14 +28,38 @@ async def link_note_category(
     category = await get_category(session, data.category_id, user_id)
     if not category:
         raise NotFoundError("Category not found")
-    link = NoteCategory(note_id=data.note_id, category_id=data.category_id)
-    session.add(link)
-    try:
-        async with session.begin_nested():
-            await session.flush()
-            await session.refresh(link)
-    except IntegrityError:
-        raise ConflictError("Note already has this category") from None
+    existing = await session.get(NoteCategory, (data.note_id, data.category_id))
+    if existing and not existing.is_deleted:
+        raise ConflictError("Note already has this category")
+    if existing:
+        existing.is_deleted = False
+        existing.version += 1
+        link = existing
+        await session.flush()
+        await session.refresh(link)
+    else:
+        link = NoteCategory(note_id=data.note_id, category_id=data.category_id)
+        session.add(link)
+        try:
+            async with session.begin_nested():
+                await session.flush()
+                await session.refresh(link)
+        except IntegrityError:
+            raise ConflictError("Note already has this category") from None
+    note = await session.get(Note, data.note_id)
+    if note:
+        from service.note_persistence import set_note_tags
+
+        parsed_tags = []
+        try:
+            from service.note_markdown import parse_note_body
+
+            parsed_tags = list(parse_note_body(note.body).tags)
+        except Exception:
+            parsed_tags = []
+        if category.name not in parsed_tags:
+            parsed_tags.append(category.name)
+            await set_note_tags(session, note, parsed_tags)
     logger.info("NoteCategory linked: note_id=%s, category_id=%s", data.note_id, data.category_id)
     return link
 
@@ -105,6 +129,17 @@ async def unlink_note_category(
     link.is_deleted = True
     link.version += 1
     await session.flush()
+    note = await session.get(Note, note_id)
+    category = await session.get(Category, category_id)
+    if note and category:
+        from service.note_markdown import parse_note_body
+        from service.note_persistence import set_note_tags
+
+        try:
+            tags = [t for t in parse_note_body(note.body).tags if t != category.name]
+        except Exception:
+            tags = []
+        await set_note_tags(session, note, tags)
     logger.info(
         "NoteCategory soft-deleted (unlinked): note_id=%s, category_id=%s",
         note_id,

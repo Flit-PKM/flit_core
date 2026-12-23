@@ -13,7 +13,14 @@ from service.diff import make_unified_diff
 from service.note import create_note, get_note_or_404, get_notes_by_user, update_note_body
 from service.note_markdown import parse_note_body
 from service.note_persistence import get_version_body, list_note_versions, undo_note
+from service.note_category import list_categories_for_note
 from service.proposal import list_proposals
+from service.relationship import (
+    filter_relationships_with_active_peers,
+    list_relationships_for_note,
+)
+from schemas.category import CategoryRead
+from schemas.relationship import RelationshipRead
 
 router = APIRouter(prefix="/v2/notes", tags=["notes-v2"])
 
@@ -145,6 +152,30 @@ async def note_version_diff_v2(
         "body": body,
         "against_body": other,
     }
+
+
+@router.get("/{note_id}/categories", response_model=list[CategoryRead])
+async def list_note_categories_v2(
+    note_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await get_note_or_404(db, note_id, current_user.id)
+    cats = await list_categories_for_note(db, note_id)
+    return [c for c in cats if c.user_id == current_user.id]
+
+
+@router.get("/{note_id}/relationships", response_model=list[RelationshipRead])
+async def list_note_relationships_v2(
+    note_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await get_note_or_404(db, note_id, current_user.id)
+    rels = await list_relationships_for_note(db, note_id, skip=0, limit=1000)
+    return await filter_relationships_with_active_peers(
+        db, note_id, current_user.id, rels
+    )
 
 
 @router.get("/{note_id}", response_model=NoteReadV2)

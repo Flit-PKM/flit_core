@@ -198,5 +198,25 @@ async def undo_note(
     return note
 
 
+async def set_note_tags(
+    session: AsyncSession, note: Note, tags: list[str], *, actor: str = "user"
+) -> Note:
+    from service.note_markdown import replace_note_tags
+
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        name = raw.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        cleaned.append(name)
+    if parse_note_body(note.body).tags == cleaned:
+        return note
+    return await save_note_body(
+        session, note, body=replace_note_tags(note.body, cleaned), actor=actor
+    )
+
+
 async def hard_delete_note_search(session: AsyncSession, note_id: str) -> None:
     await session.execute(delete(NoteSearch).where(NoteSearch.note_id == note_id))
