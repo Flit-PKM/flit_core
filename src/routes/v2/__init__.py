@@ -6,6 +6,7 @@ from routes.v2.notes import router as notes_v2_router
 from routes.v2.proposals import router as proposals_v2_router
 from routes.v2.relationships import router as relationships_v2_router
 from routes.v2.sync import router as sync_v2_router
+from routes.v2.vault import router as vault_v2_router
 
 __all__ = [
     "categories_v2_router",
@@ -16,4 +17,5 @@ __all__ = [
     "proposals_v2_router",
     "relationships_v2_router",
     "sync_v2_router",
+    "vault_v2_router",
 ]

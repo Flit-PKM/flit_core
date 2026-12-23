@@ -10,7 +10,7 @@ Errors use `{ "detail": "<message>" }` except request validation (`422`, FastAPI
 
 | Surface | Token | How to get it |
 |---------|--------|----------------|
-| Notes, proposals, comments, events, undo, categories, relationships, note-category links | Login JWT | `POST /api/auth/login-json` → `{ "access_token", "token_type": "bearer" }` |
+| Notes, proposals, comments, events, undo, categories, relationships, note-category links, vault export/import | Login JWT | `POST /api/auth/login-json` → `{ "access_token", "token_type": "bearer" }` |
 | Sync v2 | Connected-app OAuth access token | `POST /api/connect/exchange` |
 | MCP | MCP OAuth token or `flit_mcp_…` API key | See [mcp-integration.md](mcp-integration.md) |
 
@@ -230,9 +230,27 @@ Body: `{ "type": "REFERENCES" }`
 
 Same list as `GET /api/v2/relationships?note_id=`.
 
+## Vault markdown (`JWT`)
+
+Profile backup uses these routes. Export skips archived notes. Import always inserts new notes and never updates by title. Relationship wikilinks resolve only against notes created in the same import batch.
+
+### `GET /api/v2/vault/markdown-export`
+
+`application/zip`. One UTF-8 `.md` file per non-archived note at the archive root. Filename is `{sanitized_title}_{ulid}.md`. Each file has YAML frontmatter (`title`, `status`, `notebook`, `tags`, `categories`, `created`, `updated`) and the markdown body. Typed links are appended as `## Relationships` with labels `Follows to` / `Follows from` / `Similar To` / `Contradicts` / `References` / `Related To`. Empty vault → `400`.
+
+### `POST /api/v2/vault/markdown-import`
+
+`multipart/form-data` field `file`: ZIP of root `.md` files, or a single `.md` file. Nested zip paths → `400`. v1 exports (`categories`, `DRAFT`/`PROCESSING`/`PUBLISHED`) are accepted; v1 statuses map to `draft` / `review` / `done`. Categories and tags become frontmatter `tags` and relational links. `## Relationships` is stripped from the stored body.
+
+```json
+{ "notes_imported": 2, "relationships_imported": 1, "relationships_skipped": 0 }
+```
+
 ## Sync v2 (connected-app OAuth)
 
 When billing is configured, these routes require an active entitlement.
+
+Pull lists include soft-deleted graph rows so clients can apply deletes. Push is a batch, same shape as notes: omit id to create a category; send `version` on update or `409` on mismatch; `is_deleted: true` soft-deletes.
 
 ### `POST /api/v2/sync/notes/push`
 
@@ -253,7 +271,52 @@ First-sync pull. Includes archived notes.
 
 Same event shape as `GET /api/v2/events`, authenticated with the connected-app token.
 
-Typical catch-up: pull notes once, then poll sync events and fetch changed notes by id from a later pull or from local apply of push acks.
+Typical catch-up: pull notes and graph once, then poll sync events and fetch changed notes by id from a later pull or from local apply of push acks.
+
+### `GET /api/v2/sync/categories?skip=&limit=`
+
+Includes deleted categories.
+
+`{ "categories": [ { "id", "name", "version", "is_deleted", "updated_at" } ] }`
+
+### `POST /api/v2/sync/categories/push`
+
+Request: `[ { "id"?: "01J...", "version"?: 1, "name"?: "Work", "is_deleted"?: false } ]`
+
+- Omit `id` to create (`name` required).
+- On update, `version` must match or `409`.
+- `is_deleted: true` soft-deletes and detaches notes.
+
+Response: `[ { "id", "version", "status": "created"|"updated"|"deleted" } ]`
+
+### `GET /api/v2/sync/relationships?skip=&limit=`
+
+Includes deleted rows for notes owned by the user.
+
+`{ "relationships": [ { "note_a_id", "note_b_id", "type", "version", "is_deleted", "updated_at" } ] }`
+
+### `POST /api/v2/sync/relationships/push`
+
+Request: `[ { "note_a_id", "note_b_id", "version"?, "type"?, "is_deleted"? } ]`
+
+- Missing pair is created (`type` required). A deleted pair is revived.
+- Version mismatch → `409`.
+
+Response: `[ { "note_a_id", "note_b_id", "version", "status" } ]`
+
+### `GET /api/v2/sync/note-categories?skip=&limit=`
+
+Includes deleted links for notes owned by the user.
+
+`{ "note_categories": [ { "note_id", "category_id", "version", "is_deleted", "updated_at" } ] }`
+
+### `POST /api/v2/sync/note-categories/push`
+
+Request: `[ { "note_id", "category_id", "version"?, "is_deleted"? } ]`
+
+Attach and detach keep frontmatter `tags` aligned. Version mismatch → `409`.
+
+Response: `[ { "note_id", "category_id", "version", "status" } ]`
 
 ## MCP tools
 

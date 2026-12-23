@@ -4,7 +4,8 @@ Business logic for notes, sync, billing, OAuth, MCP tokens, purge, newsletters.
 
 ## File map
 
-- `sync_v2.py` — connected-app note push
+- `sync_v2.py` — connected-app note and graph push/pull
+- `vault_markdown.py` — markdown ZIP export/import
 - `note.py` / `note_persistence.py` — note CRUD; persistence keeps notesearch, versions, tags, and events in sync
 - `billing.py` / `entitlement.py` — Dodo + access-code gating
 - `oauth.py` / `mcp_oauth.py` — connected-app vs MCP token issuance

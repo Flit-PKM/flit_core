@@ -46,6 +46,7 @@ from routes.v2 import (
     proposals_v2_router,
     relationships_v2_router,
     sync_v2_router,
+    vault_v2_router,
 )
 from routes.subscription import router as subscription_router
 from routes.feedback import router as feedback_router
@@ -266,6 +267,7 @@ app.include_router(categories_v2_router, prefix="/api")
 app.include_router(relationships_v2_router, prefix="/api")
 app.include_router(note_categories_v2_router, prefix="/api")
 app.include_router(sync_v2_router, prefix="/api")
+app.include_router(vault_v2_router, prefix="/api")
 app.include_router(subscription_router, prefix="/api")
 app.include_router(feedback_router, prefix="/api")
 app.include_router(verify_router, prefix="/api")
