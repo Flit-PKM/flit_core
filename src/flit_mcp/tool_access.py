@@ -1,34 +1,29 @@
-"""MCP tool visibility by OAuth/API key scope."""
+"""MCP tool visibility by OAuth/API key scope tier."""
 
 from __future__ import annotations
 
 from flit_mcp.auth.contextvar import mcp_auth_ctx_var
+from flit_mcp.scopes import APPLY_SCOPE, PROPOSE_SCOPE, scope_tier
 
-# Tools that mutate PKM data; hidden from tools/list when token has read-only scope.
-MCP_WRITE_TOOL_NAMES: frozenset[str] = frozenset(
-    {
-        "create_note",
-        "update_note",
-        "append_to_note",
-        "delete_note",
-        "create_category",
-        "update_category",
-        "delete_category",
-        "create_relationship",
-        "delete_relationship",
-        "link_note_to_category",
-        "unlink_note_from_category",
-    }
-)
+MCP_PROPOSE_TOOL_NAMES: frozenset[str] = frozenset({"edit"})
+MCP_APPLY_TOOL_NAMES: frozenset[str] = frozenset({"write", "delete"})
+MCP_MUTATION_TOOL_NAMES: frozenset[str] = MCP_PROPOSE_TOOL_NAMES | MCP_APPLY_TOOL_NAMES
+
+# Backward-compatible name for tests/docs that referred to "write tools".
+MCP_WRITE_TOOL_NAMES = MCP_MUTATION_TOOL_NAMES
 
 
 def mcp_tool_filter(_is_oauth_connection: bool) -> list[str] | None:
-    """Exclude write tools from tools/list when the token is read-only.
+    """Exclude tools from tools/list when the token tier is too low.
 
-    Uses auth context set by the MCP auth validator on the same request.
-    tools/call still enforces require_mcp_write for defense in depth.
+    tools/call still enforces require_mcp_* for defense in depth.
     """
     ctx = mcp_auth_ctx_var.get()
-    if ctx is None or ctx.allows_write():
+    if ctx is None:
         return None
-    return sorted(MCP_WRITE_TOOL_NAMES)
+    tier = scope_tier(ctx.scopes_raw)
+    if tier == APPLY_SCOPE:
+        return None
+    if tier == PROPOSE_SCOPE:
+        return sorted(MCP_APPLY_TOOL_NAMES)
+    return sorted(MCP_MUTATION_TOOL_NAMES)

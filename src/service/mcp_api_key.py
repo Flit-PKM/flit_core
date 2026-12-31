@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.password import get_password_hash, verify_password
 from exceptions import NotFoundError, ValidationError
-from flit_mcp.scopes import READ_WRITE_SCOPE, SUPPORTED_SCOPES, normalize_requested_scope
+from flit_mcp.scopes import is_valid_stored_scope, normalize_requested_scope
 from models.mcp_api_key import McpApiKey
 from service.mcp_oauth import MCP_API_KEY_PREFIX
 from utc import utc_naive_now
@@ -24,9 +24,10 @@ async def create_mcp_api_key(
     name: str,
     scope: str,
 ) -> tuple[McpApiKey, str]:
-    normalized = normalize_requested_scope(scope)
-    if normalized not in SUPPORTED_SCOPES:
-        raise ValidationError(f"scope must be one of: {', '.join(sorted(SUPPORTED_SCOPES))}")
+    try:
+        normalized = normalize_requested_scope(scope)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
 
     plaintext = generate_api_key_plaintext()
     prefix = plaintext[:16]
@@ -92,6 +93,8 @@ async def validate_mcp_api_key(
     )
     for row in result.scalars().all():
         if verify_password(bearer, row.key_hash):
+            if not is_valid_stored_scope(row.scopes):
+                return None
             row.last_used_at = utc_naive_now()
             await session.flush()
             return row.user_id, row.scopes

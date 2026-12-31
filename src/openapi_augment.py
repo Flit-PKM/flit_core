@@ -19,7 +19,7 @@ CORE_DESCRIPTION = """Flit PKM backend API.
 4. Call protected routes with header: `Authorization: Bearer <access_token>`.
 5. **Sliding renewal:** `POST /api/auth/refresh` with the current Bearer token issues a new login JWT (still-valid tokens only; not OAuth/MCP refresh). Replace the stored token; the previous JWT stays valid until its own `exp`.
 
-**Connected apps / sync** use OAuth access tokens from `POST /api/connect/exchange` (same Bearer header).
+**Connected apps / sync** use OAuth tokens from `POST /api/connect/exchange` with `scope` `read` or `apply`. Sync push and accepting/rejecting agent proposals require `apply`. Line-edit **proposals** are MCP-only (`edit` tool); REST may list and review them.
 **MCP** (when enabled) accepts MCP OAuth tokens or user API keys (`flit_mcp_…`).
 
 ## Getting started

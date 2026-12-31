@@ -6,6 +6,7 @@ Business logic for notes, sync, billing, OAuth, MCP tokens, purge, newsletters.
 
 - `sync.py` — compare/push for notes/categories/relationships/note_categories
 - `note.py` / `note_persistence.py` — note CRUD; persistence keeps notesearch in sync
+- `note_line_edit.py` — pending single-line splices; accept applies them to accepted markdown
 - `billing.py` / `entitlement.py` — Dodo + access-code gating
 - `oauth.py` / `mcp_oauth.py` — connected-app vs MCP token issuance
 - `user_hard_delete.py` / `user_prune.py` / `purge.py` — destructive cleanup
@@ -14,7 +15,8 @@ Business logic for notes, sync, billing, OAuth, MCP tokens, purge, newsletters.
 
 ## Invariants
 
-- Soft-delete note → soft-delete relationships (API and sync).
+- Soft-delete note → soft-delete relationships (API and sync) and drop pending line edits.
+- Human/sync title or content writes drop stale pending line edits (survivors keep matching `expected`); delete still clears all.
 - Integrity conflicts use `begin_nested()`, not full `session.rollback()`.
 - Newsletter: do not mark SENT when every recipient delivery fails.
 - `hard_delete_user` must clear MCP tables on SQLite test DB (no CASCADE reliance).

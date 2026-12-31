@@ -9,7 +9,10 @@ class McpConnectionRead(BaseModel):
     id: int = Field(..., description="Refresh token row id (connection id)")
     client_id: str | None = Field(None, description="OAuth client id")
     client_name: str | None = Field(None, description="Display name of the connected client")
-    scopes: str = Field(..., description='Granted scopes, e.g. "read" or "read write"')
+    scopes: str = Field(
+        ...,
+        description='Granted scope tier: "read", "propose", or "apply"',
+    )
     created_at: datetime
     expires_at: datetime
 

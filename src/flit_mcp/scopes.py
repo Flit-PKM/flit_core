@@ -1,47 +1,89 @@
 from __future__ import annotations
 
 READ_SCOPE = "read"
-WRITE_SCOPE = "write"
-READ_WRITE_SCOPE = "read write"
+PROPOSE_SCOPE = "propose"
+APPLY_SCOPE = "apply"
 
-SUPPORTED_SCOPES = frozenset({READ_SCOPE, READ_WRITE_SCOPE})
+SUPPORTED_SCOPES = frozenset({READ_SCOPE, PROPOSE_SCOPE, APPLY_SCOPE})
+
+_SCOPE_RANK = {
+    READ_SCOPE: 0,
+    PROPOSE_SCOPE: 1,
+    APPLY_SCOPE: 2,
+}
+
+
+def is_valid_stored_scope(scopes_raw: str) -> bool:
+    """True if the DB-stored tier is one of read, propose, apply (empty counts as read)."""
+    raw = (scopes_raw or "").strip()
+    if not raw:
+        return True
+    return raw in SUPPORTED_SCOPES
+
+
+def scope_tier(scopes_raw: str) -> str:
+    """Return the effective MCP tier: read, propose, or apply."""
+    raw = (scopes_raw or "").strip()
+    if not raw:
+        return READ_SCOPE
+    if raw not in SUPPORTED_SCOPES:
+        raise ValueError(
+            f"unsupported scope {raw!r}; revoke and re-authorize with "
+            f"{', '.join(sorted(SUPPORTED_SCOPES))}"
+        )
+    return raw
 
 
 def normalize_requested_scope(scope: str | None) -> str:
-    """Map OAuth scope parameter to stored scope string."""
+    """Map OAuth/API scope parameter to a stored tier string."""
     if not scope or not scope.strip():
         return READ_SCOPE
-    raw = scope.strip()
-    if raw == READ_WRITE_SCOPE or "write" in raw.split():
-        return READ_WRITE_SCOPE
-    return READ_SCOPE
+    parts = scope.strip().split()
+    best = READ_SCOPE
+    best_rank = -1
+    for part in parts:
+        if part not in SUPPORTED_SCOPES:
+            raise ValueError(
+                f"scope must be one of: {', '.join(sorted(SUPPORTED_SCOPES))}"
+            )
+        rank = _SCOPE_RANK[part]
+        if rank > best_rank:
+            best_rank = rank
+            best = part
+    return best
+
+
+def tier_includes(granted_raw: str, required: str) -> bool:
+    granted = scope_tier(granted_raw)
+    return _SCOPE_RANK[granted] >= _SCOPE_RANK[required]
 
 
 def parse_scopes(scopes: str) -> set[str]:
-    parts = {p.strip() for p in scopes.split() if p.strip()}
-    if READ_WRITE_SCOPE.replace(" ", "") in scopes.replace(" ", "") or (
-        READ_SCOPE in parts and WRITE_SCOPE in parts
-    ):
-        return {READ_SCOPE, WRITE_SCOPE}
-    if scopes.strip() == READ_WRITE_SCOPE:
-        return {READ_SCOPE, WRITE_SCOPE}
-    if WRITE_SCOPE in parts:
-        return {READ_SCOPE, WRITE_SCOPE}
-    return {READ_SCOPE} if READ_SCOPE in parts or not parts else parts
-
-
-def scopes_allow_write(scopes: set[str]) -> bool:
-    return WRITE_SCOPE in scopes
+    """Expand a stored tier into the capability flags it includes."""
+    tier = scope_tier(scopes)
+    flags = {READ_SCOPE}
+    if _SCOPE_RANK[tier] >= _SCOPE_RANK[PROPOSE_SCOPE]:
+        flags.add(PROPOSE_SCOPE)
+    if _SCOPE_RANK[tier] >= _SCOPE_RANK[APPLY_SCOPE]:
+        flags.add(APPLY_SCOPE)
+    return flags
 
 
 def scope_display_label(scope: str) -> str:
-    """Human-readable label for OAuth consent UI."""
-    if normalize_requested_scope(scope) == READ_WRITE_SCOPE:
-        return "Read and write"
-    return "Read only"
+    tier = scope_tier(scope)
+    return {
+        READ_SCOPE: "Read",
+        PROPOSE_SCOPE: "Propose",
+        APPLY_SCOPE: "Apply",
+    }[tier]
 
 
 def scope_display_description(scope: str) -> str:
-    if normalize_requested_scope(scope) == READ_WRITE_SCOPE:
-        return "Create, update, and delete notes, categories, and relationships"
-    return "List and read notes, categories, and relationships"
+    tier = scope_tier(scope)
+    return {
+        READ_SCOPE: "Search and read notes; list pending edits (no mutations).",
+        PROPOSE_SCOPE: "Read plus propose line edits (pending until someone applies).",
+        APPLY_SCOPE: (
+            "Read, propose, create and delete notes, and accept or reject pending edits."
+        ),
+    }[tier]

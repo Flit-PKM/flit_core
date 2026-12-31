@@ -7,6 +7,7 @@ from auth.dependencies import get_current_active_user
 from config import settings
 from database.session import get_async_session
 from exceptions import ConflictError, ValidationError
+from flit_mcp.scopes import APPLY_SCOPE, READ_SCOPE, normalize_requested_scope
 from logging_config import get_logger
 from models.user import User
 from schemas.connect import (
@@ -75,6 +76,22 @@ async def exchange(
             detail=e.detail or str(e),
         )
 
+    try:
+        granted_scope = normalize_requested_scope(body.scope)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+    if granted_scope not in (READ_SCOPE, APPLY_SCOPE):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                'connected app scope must be "read" or "apply"; '
+                "propose is MCP-only (pair agents via MCP OAuth, not connect exchange)"
+            ),
+        )
+
     connected_app = await create_connected_app_from_exchange(
         session=db,
         user_id=code_row.user_id,
@@ -87,6 +104,7 @@ async def exchange(
         session=db,
         connected_app_id=connected_app.id,
         user_id=code_row.user_id,
+        scopes=granted_scope,
     )
     expires_in = int(
         (access_token.expires_at.timestamp() - access_token.created_at.timestamp())
@@ -96,4 +114,5 @@ async def exchange(
         token_type="Bearer",
         expires_in=expires_in,
         refresh_token=refresh_token.token,
+        scope=access_token.scopes,
     )

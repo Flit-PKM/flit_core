@@ -261,6 +261,9 @@ async def sync_notes(
                         await persistence_soft_delete_note(
                             session, db_note, version=note_sync.version
                         )
+                        from service.note_line_edit import clear_line_edits
+
+                        await clear_line_edits(session, db_note.id)
                         await soft_delete_relationships_for_note(session, db_note.id)
                     else:
                         sync_body_changed = body_hash(
@@ -286,6 +289,10 @@ async def sync_notes(
                             plaintext_content=note_sync.content,
                             sync_notesearch=sync_body_changed,
                         )
+                        if sync_body_changed:
+                            from service.note_line_edit import drop_stale_line_edits
+
+                            await drop_stale_line_edits(session, db_note)
 
                     results.append(
                         SyncPushResult(
@@ -303,6 +310,9 @@ async def sync_notes(
                         await persistence_soft_delete_note(
                             session, db_note, version=note_sync.version
                         )
+                        from service.note_line_edit import clear_line_edits
+
+                        await clear_line_edits(session, db_note.id)
                         await soft_delete_relationships_for_note(session, db_note.id)
                         results.append(
                             SyncPushResult(
@@ -343,6 +353,10 @@ async def sync_notes(
                                 plaintext_content=note_sync.content,
                                 sync_notesearch=sync_body_changed,
                             )
+                            if sync_body_changed:
+                                from service.note_line_edit import drop_stale_line_edits
+
+                                await drop_stale_line_edits(session, db_note)
 
                             results.append(
                                 SyncPushResult(

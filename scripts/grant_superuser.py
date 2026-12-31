@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Standalone CLI to grant superuser to a user by email or id.
 
-Requires only DATABASE_URL in the environment (no SECRET_KEY or other app config).
+Database URL: set DATABASE_URL in the environment, or run from project root with a
+normal .env (same DB_* / DATABASE_URL as Alembic and the app). SECRET_KEY must be
+present in .env when using the fallback (pydantic-settings loads .env).
+
 Run from project root: uv run python scripts/grant_superuser.py <email_or_id>
 """
 from __future__ import annotations
@@ -28,6 +31,34 @@ def _normalize_database_url(url: str) -> str:
     return u
 
 
+def _resolve_database_url() -> str:
+    from_env = (os.environ.get("DATABASE_URL") or "").strip()
+    if from_env:
+        if from_env in ("...", "postgresql://...", "postgresql+asyncpg://...") or (
+            "://..." in from_env and "@" not in from_env
+        ):
+            print(
+                "Error: DATABASE_URL looks like a documentation placeholder, not a real URL.\n"
+                "Use your real connection string, or omit DATABASE_URL and run from project root "
+                "so .env (DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME) is loaded.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        return _normalize_database_url(from_env)
+
+    try:
+        from config import settings
+
+        return settings.DATABASE_URL
+    except Exception as exc:
+        print(
+            "Error: DATABASE_URL is not set and database settings could not be loaded from .env.\n"
+            f"({exc})",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
 async def _main() -> None:
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import (
@@ -50,12 +81,7 @@ async def _main() -> None:
         print("Error: email or user id must be non-empty", file=sys.stderr)
         sys.exit(2)
 
-    database_url = os.environ.get("DATABASE_URL") or ""
-    if not database_url.strip():
-        print("Error: DATABASE_URL environment variable is not set", file=sys.stderr)
-        sys.exit(1)
-
-    url = _normalize_database_url(database_url)
+    url = _resolve_database_url()
     engine = create_async_engine(url, poolclass=NullPool)
     session_factory = async_sessionmaker(
         bind=engine,

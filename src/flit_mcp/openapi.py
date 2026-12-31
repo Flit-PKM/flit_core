@@ -118,7 +118,7 @@ def augment_mcp_openapi(schema: dict[str, Any], app: FastAPI) -> None:
         "Tools are invoked via JSON-RPC 2.0 on `POST /mcp` (requires `MCP_ENABLED=true`). "
         "Use `GET /mcp/catalog` for a machine-readable catalog "
         "(`detail=summary|full`, optional `group` / `tag` filters). "
-        "Human guide: `GET /mcp/docs`. Progressive discovery: `search_tools`.\n\n"
+        "Human guide: `GET /mcp/docs`. Catalog: `GET /mcp/catalog`.\n\n"
         f"**Tools ({len(tools)}):**\n{tool_lines}\n\n"
         f"**Resources ({len(resources)}):**\n{resource_lines}\n"
     )
@@ -156,13 +156,13 @@ def augment_mcp_openapi(schema: dict[str, Any], app: FastAPI) -> None:
                             },
                         },
                         "tools_call": {
-                            "summary": "tools/call (list_notes)",
+                            "summary": "tools/call (search)",
                             "value": {
                                 "jsonrpc": "2.0",
                                 "id": 2,
                                 "method": "tools/call",
                                 "params": {
-                                    "name": "list_notes",
+                                    "name": "search",
                                     "arguments": {"limit": 10},
                                 },
                             },

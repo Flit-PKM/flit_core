@@ -9,7 +9,7 @@ class McpApiKeyCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     scope: str = Field(
         default="read",
-        description='Either "read" or "read write"',
+        description='One of "read", "propose", or "apply"',
     )
 
 

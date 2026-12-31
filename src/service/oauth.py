@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.jwt import create_access_token
 from config import settings
+from flit_mcp.scopes import is_valid_stored_scope, normalize_requested_scope
 from exceptions import AuthenticationError
 from logging_config import get_logger
 from models.oauth_access_token import OAuthAccessToken
@@ -22,14 +23,15 @@ async def issue_tokens_for_connected_app(
     session: AsyncSession,
     connected_app_id: int,
     user_id: int,
-    scopes: str = "read write",
+    scopes: str,
 ) -> tuple[OAuthAccessToken, OAuthRefreshToken]:
     """Create access + refresh tokens for a connected app (e.g. after connection-code exchange)."""
+    normalized = normalize_requested_scope(scopes)
     expires_delta = timedelta(minutes=settings.OAUTH_ACCESS_TOKEN_EXPIRE_MINUTES)
     token_data = {
         "sub": str(user_id),
         "connected_app_id": connected_app_id,
-        "scopes": scopes,
+        "scopes": normalized,
     }
     access_token_jwt = create_access_token(token_data, expires_delta=expires_delta)
     expires_at = (datetime.now(timezone.utc) + expires_delta).replace(tzinfo=None)
@@ -37,7 +39,7 @@ async def issue_tokens_for_connected_app(
         token=access_token_jwt,
         connected_app_id=connected_app_id,
         user_id=user_id,
-        scopes=scopes,
+        scopes=normalized,
         expires_at=expires_at,
         created_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
@@ -179,8 +181,8 @@ async def revoke_token(
 async def validate_access_token(
     session: AsyncSession,
     token: str,
-) -> Optional[tuple[int, int]]:
-    """Validate access token and return (connected_app_id, user_id) if valid."""
+) -> Optional[tuple[int, int, str]]:
+    """Validate access token and return (connected_app_id, user_id, scopes) if valid."""
     from jose import jwt
 
     try:
@@ -206,8 +208,14 @@ async def validate_access_token(
             return None
         if db_token.connected_app_id != connected_app_id or db_token.user_id != user_id:
             return None
+        if not is_valid_stored_scope(db_token.scopes):
+            logger.debug(
+                "Connected-app token rejected: obsolete scope %r",
+                db_token.scopes,
+            )
+            return None
 
-        return (connected_app_id, user_id)
+        return (connected_app_id, user_id, db_token.scopes)
     except Exception as e:
         logger.debug(f"Token validation failed: {e}")
         return None

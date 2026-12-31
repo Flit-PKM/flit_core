@@ -13,7 +13,7 @@ class McpToolExample(BaseModel):
 
 class McpServerCapabilities(BaseModel):
     progressive_discovery: bool = True
-    search_tools: bool = True
+    search_tools: bool = False
     max_batch_size: int
     return_modes: list[str]
     rate_limit: str

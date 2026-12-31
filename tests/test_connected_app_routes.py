@@ -51,7 +51,7 @@ async def test_delete_connected_app_returns_body_and_revokes_tokens(
         token="dummy-access-token",
         connected_app_id=connected_app.id,
         user_id=user.id,
-        scopes="read write",
+        scopes="apply",
         expires_at=connected_app.created_at,
         created_at=connected_app.created_at,
     )

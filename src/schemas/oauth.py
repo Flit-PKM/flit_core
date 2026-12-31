@@ -41,8 +41,8 @@ class TokenResponse(BaseModel):
     )
     scope: Optional[str] = Field(
         None,
-        description="Space-separated list of granted scopes",
-        examples=["read write", None],
+        description="Granted tier: read, propose, or apply",
+        examples=["apply", None],
     )
 
 

@@ -180,7 +180,10 @@ async def authorize(
     except ValidationError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    normalized_scope = normalize_requested_scope(scope)
+    try:
+        normalized_scope = normalize_requested_scope(scope)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     if is_dynamic_client_id(client_id):
         if not dcr_enabled():
@@ -298,7 +301,10 @@ async def oauth_consent(
     if scope is None or not str(scope).strip():
         raise HTTPException(status_code=400, detail="scope is required")
 
-    await set_pending_scopes(db, pending, str(scope))
+    try:
+        await set_pending_scopes(db, pending, str(scope))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     include_client_id = pending.dynamic_registration
     if pending.dynamic_registration:

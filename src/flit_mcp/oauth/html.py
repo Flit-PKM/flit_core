@@ -5,9 +5,10 @@ import html
 from urllib.parse import urlparse
 
 from flit_mcp.scopes import (
+    APPLY_SCOPE,
+    PROPOSE_SCOPE,
     READ_SCOPE,
-    READ_WRITE_SCOPE,
-    normalize_requested_scope,
+    scope_tier,
     scope_display_description,
     scope_display_label,
 )
@@ -317,13 +318,18 @@ def _flit_header(*, title: str, subtitle: str | None = None) -> str:
 
 
 def _scope_options_html(selected_scope: str) -> str:
-    selected = normalize_requested_scope(selected_scope)
+    selected = scope_tier(selected_scope)
     options = [
         (READ_SCOPE, scope_display_label(READ_SCOPE), scope_display_description(READ_SCOPE)),
         (
-            READ_WRITE_SCOPE,
-            scope_display_label(READ_WRITE_SCOPE),
-            scope_display_description(READ_WRITE_SCOPE),
+            PROPOSE_SCOPE,
+            scope_display_label(PROPOSE_SCOPE),
+            scope_display_description(PROPOSE_SCOPE),
+        ),
+        (
+            APPLY_SCOPE,
+            scope_display_label(APPLY_SCOPE),
+            scope_display_description(APPLY_SCOPE),
         ),
     ]
     items = []
@@ -391,7 +397,7 @@ def login_html(
     body = f"""{_flit_header(title="Connect to Flit", subtitle="Sign in to continue")}
 <div class="mcp-oauth-body">
   <p><strong>{html.escape(client_name)}</strong> wants to connect to your Flit account.</p>
-  <p class="mcp-oauth-subtitle" style="margin-top:0">You will choose read-only or read-write access on the next step.</p>
+  <p class="mcp-oauth-subtitle" style="margin-top:0">You will choose read, propose, or apply access on the next step.</p>
   {_client_logo_block(logo_uri)}
   {_localhost_warning(redirect_uri)}
   {err}

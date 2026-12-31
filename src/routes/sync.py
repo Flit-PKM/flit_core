@@ -7,6 +7,7 @@ from auth.dependencies import (
     OAuthContext,
     get_sync_oauth_context,
     require_active_subscription_for_sync,
+    require_sync_apply,
 )
 from config import settings
 from database.session import get_async_session
@@ -156,15 +157,23 @@ async def get_notes(
             detail=f"Note with core_id={core_id} not found",
         )
     note = notes[0]
-    return SyncNotesResponse(
-        note=SyncNoteRead.model_validate(note).model_dump(by_alias=True)
+    payload = SyncNoteRead.model_validate(note)
+    from service.note_line_edit import edit_to_read, edits_for_note_id
+
+    edits = await edits_for_note_id(db, note.id)
+    payload = payload.model_copy(
+        update={
+            "pending_count": len(edits),
+            "line_edits": [edit_to_read(e) for e in edits],
+        }
     )
+    return SyncNotesResponse(note=payload.model_dump(by_alias=True))
 
 
 @router.post("/notes", response_model=SyncPushResult)
 async def push_notes(
     note: NoteSync,
-    oauth_ctx: OAuthContext = Depends(get_sync_oauth_context),
+    oauth_ctx: OAuthContext = Depends(require_sync_apply),
     db: AsyncSession = Depends(get_async_session),
 ):
     """Push a single note: create (core_id=None) or update (core_id set) with version conflict resolution. Request body is DB-only (no app_id)."""
@@ -200,7 +209,7 @@ async def get_categories(
 @router.post("/categories", response_model=SyncCategoryPushResult)
 async def push_categories(
     category: CategorySync,
-    oauth_ctx: OAuthContext = Depends(get_sync_oauth_context),
+    oauth_ctx: OAuthContext = Depends(require_sync_apply),
     db: AsyncSession = Depends(get_async_session),
 ):
     """Push a single category: create or update with version conflict resolution."""
@@ -247,7 +256,7 @@ async def get_relationship(
 @router.post("/relationships", response_model=SyncRelationshipPushResult)
 async def push_relationships(
     relationship: RelationshipSync,
-    oauth_ctx: OAuthContext = Depends(get_sync_oauth_context),
+    oauth_ctx: OAuthContext = Depends(require_sync_apply),
     db: AsyncSession = Depends(get_async_session),
 ):
     """Push a single relationship: create or update with version conflict resolution."""
@@ -294,7 +303,7 @@ async def get_note_category(
 @router.post("/note-categories", response_model=SyncNoteCategoryPushResult)
 async def push_note_category(
     note_category: NoteCategorySync,
-    oauth_ctx: OAuthContext = Depends(get_sync_oauth_context),
+    oauth_ctx: OAuthContext = Depends(require_sync_apply),
     db: AsyncSession = Depends(get_async_session),
 ):
     """Push a single note-category link: create or update with version conflict resolution."""

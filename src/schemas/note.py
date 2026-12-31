@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from models.note import NoteType
 from schemas.category import CategoryRead
+from schemas.note_line_edit import NoteLineEditRead
 from schemas.relationship import RelationshipRead
 
 
@@ -75,7 +76,6 @@ class NoteUpdate(BaseModel):
     )
     content: Optional[str] = Field(
         None,
-        min_length=1,
         description="Updated note content (only set if changing content)",
         examples=["Updated content...", None]
     )
@@ -102,6 +102,11 @@ class NoteUpdate(BaseModel):
 
 
 class NoteRead(NoteBase):
+    content: str = Field(
+        ...,
+        description="Note content/body text",
+        examples=["This is the main content of the note...", "Key points:\n1. First point\n2. Second point"],
+    )
     id: int = Field(..., description="Unique note identifier", examples=[1, 42, 100])
     user_id: int = Field(..., description="ID of the user who owns this note", examples=[1, 42])
     version: int = Field(..., description="Note version number (increments on each update)", examples=[1, 2, 5])
@@ -125,4 +130,12 @@ class NoteDetailRead(NoteRead):
     relationships: List[RelationshipRead] = Field(
         default_factory=list,
         description="Relationships where this note is either note_a or note_b",
+    )
+    pending_count: int = Field(
+        0,
+        description="Number of pending line-edit proposals on this note",
+    )
+    line_edits: List[NoteLineEditRead] = Field(
+        default_factory=list,
+        description="Pending line-edit proposals (accepted markdown is unchanged until review)",
     )

@@ -9,6 +9,7 @@ from models.relationship import RelationshipType
 from schemas.category import CategoryRead
 from schemas.note import NoteRead
 from schemas.note_category import NoteCategoryRead
+from schemas.note_line_edit import NoteLineEditRead
 from schemas.relationship import RelationshipRead
 
 
@@ -195,7 +196,6 @@ class NoteSync(BaseModel):
     )
     content: str = Field(
         ...,
-        min_length=1,
         description="Note content/body text",
         examples=["This is the note content..."]
     )
@@ -275,6 +275,14 @@ class SyncNoteRead(NoteRead):
     """Note payload for sync GET; exposes id as core_id."""
 
     id: int = Field(..., serialization_alias="core_id")
+    pending_count: int = Field(
+        0,
+        description="Number of pending line-edit proposals",
+    )
+    line_edits: list[NoteLineEditRead] = Field(
+        default_factory=list,
+        description="Pending line-edit proposals for this note revision",
+    )
 
 
 class SyncCategoryRead(CategoryRead):

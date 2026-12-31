@@ -46,6 +46,20 @@ async def get_category(
     return result.scalar_one_or_none()
 
 
+async def get_category_by_name(
+    session: AsyncSession, user_id: int, name: str
+) -> Category | None:
+    """Get an active category by exact name for a user."""
+    result = await session.execute(
+        select(Category).where(
+            Category.user_id == user_id,
+            Category.name == name,
+            Category.is_deleted == False,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_category_or_404(
     session: AsyncSession, category_id: int, user_id: Optional[int] = None
 ) -> Category:

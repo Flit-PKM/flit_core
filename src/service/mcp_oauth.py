@@ -16,7 +16,7 @@ from config import settings
 from exceptions import AuthenticationError, ValidationError
 from logging_config import get_logger
 from flit_mcp.oauth.clients import McpOAuthClient
-from flit_mcp.scopes import normalize_requested_scope
+from flit_mcp.scopes import is_valid_stored_scope, normalize_requested_scope
 from models.mcp_access_token import McpAccessToken
 from models.mcp_oauth_authorization_code import (
     McpOAuthAuthorizationCode,
@@ -129,6 +129,29 @@ def redirect_uri_is_valid_scheme(redirect_uri: str) -> bool:
     return False
 
 
+def _loopback_redirect_host(host: str) -> bool:
+    return host.lower() in ("127.0.0.1", "localhost")
+
+
+def loopback_redirect_uri_matches(redirect_uri: str, registered: str) -> bool:
+    """RFC 8252: loopback redirects may use any port when host and path match registered."""
+    requested = urlparse(redirect_uri)
+    allowed = urlparse(registered)
+    if requested.scheme != "http" or allowed.scheme != "http":
+        return False
+    req_host = (requested.hostname or "").lower()
+    allow_host = (allowed.hostname or "").lower()
+    if not _loopback_redirect_host(req_host) or req_host != allow_host:
+        return False
+    if (requested.path or "/") != (allowed.path or "/"):
+        return False
+    if requested.fragment or allowed.fragment:
+        return False
+    if allowed.query and requested.query != allowed.query:
+        return False
+    return True
+
+
 def redirect_uri_allowed(
     redirect_uri: str,
     client: McpOAuthClient,
@@ -137,6 +160,9 @@ def redirect_uri_allowed(
         return False
     if redirect_uri in client.redirect_uris:
         return True
+    for allowed in client.redirect_uris:
+        if loopback_redirect_uri_matches(redirect_uri, allowed):
+            return True
     if client.exact_redirect_match:
         return False
     parsed = urlparse(redirect_uri)
@@ -536,6 +562,12 @@ async def validate_mcp_access_token(
             "MCP token validation failed: user_id mismatch row=%r sub=%r",
             row.user_id,
             sub,
+        )
+        return None
+    if not is_valid_stored_scope(row.scopes):
+        logger.debug(
+            "MCP token validation failed: obsolete scope %r",
+            row.scopes,
         )
         return None
     return row.user_id, row.scopes

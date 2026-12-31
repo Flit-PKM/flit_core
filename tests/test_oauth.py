@@ -79,12 +79,13 @@ async def test_validate_access_token_requires_db_row(
     await test_db_session.flush()
 
     access, _ = await issue_tokens_for_connected_app(
-        test_db_session, app.id, user.id
+        test_db_session, app.id, user.id, scopes="apply"
     )
     await test_db_session.commit()
     assert await validate_access_token(test_db_session, access.token) == (
         app.id,
         user.id,
+        "apply",
     )
 
     access.revoked = True
@@ -95,7 +96,7 @@ async def test_validate_access_token_requires_db_row(
         {
             "sub": str(user.id),
             "connected_app_id": app.id,
-            "scopes": "read write",
+            "scopes": "apply",
             "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         },
         settings.SECRET_KEY,

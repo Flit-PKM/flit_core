@@ -42,7 +42,22 @@ Create the PostgreSQL database, then run migrations:
 uv run alembic upgrade head
 ```
 
-### 4. Run the server
+### 4. Superuser (admin) bootstrap
+
+There is **no** default admin account. Admin APIs (`/api/admin/*`, superuser-only `/api/users/*`, etc.) require a row in the `superusers` table.
+
+1. **Register** a normal user (`POST /api/auth/register` or the web UI).
+2. **Grant superuser** with the CLI from project root (loads **`.env`** like Alembic when `DATABASE_URL` is not exported — do not use a literal `...` placeholder in the URL):
+
+```bash
+uv run python scripts/grant_superuser.py you@example.com
+```
+
+Use the account email or numeric user id. The script is idempotent if the user is already a superuser.
+
+After the first superuser exists, grant others with `POST /api/users/{user_id}/superuser` (superuser JWT). See [docs/superuser.md](docs/superuser.md).
+
+### 5. Run the server
 
 From project root (after `uv sync`):
 
@@ -88,7 +103,7 @@ flit_core/
 | Area | Prefix | Description |
 |------|--------|-------------|
 | Auth | `/auth` | Register, login (form + JSON), JWT refresh, logout |
-| User | `/users` | Current user profile, update |
+| User | `/user`, `/users` | Profile (`/user`); superuser user admin (`/users`) |
 | Connect | `/connect` | Request code, exchange for OAuth-style tokens (app connection) |
 | OAuth | `/oauth` | Token refresh, revoke |
 | Connected apps | `/connected-apps` | List/revoke sync devices (Flit, Still — not MCP agents) |
@@ -117,7 +132,7 @@ See [docs/mcp-integration.md](docs/mcp-integration.md) for agent workflows, cont
 When `MCP_ENABLED=true`, MCP OAuth uses the same public URL as the rest of the API (`PUBLIC_BASE_URL`, or `http://127.0.0.1:8000` in development when unset):
 
 1. Clients discover auth via `401` on `POST /mcp` (and `GET /mcp` for browser popups) and `/.well-known/oauth-protected-resource`.
-2. Clients open `GET /mcp/oauth/authorize` (PKCE + `resource={public_url}/mcp`) for the Flit login and consent UI — **not** bare `GET /mcp` (that endpoint returns 401 or MCP metadata, not the login page). On the consent screen, users choose **read-only** or **read-write** access (the client’s `scope` query param only sets the default).
+2. Clients open `GET /mcp/oauth/authorize` (PKCE + `resource={public_url}/mcp`) for the Flit login and consent UI — **not** bare `GET /mcp` (that endpoint returns 401 or MCP metadata, not the login page). On the consent screen, users choose **read**, **propose**, or **apply** access (the client’s `scope` query param only sets the default).
 3. Clients exchange the code at `POST /mcp/oauth/token` and call `POST /mcp` with the Bearer token.
 
 The OAuth login/consent pages use self-contained HTML/CSS under `src/flit_mcp/oauth/`. The Flit logo is vendored at `src/flit_mcp/oauth/static/flit_logo.svg` (copy from `webapp_build/images/flit_app_logo.svg` when the webapp logo changes).
@@ -222,7 +237,9 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 
 ## Scripts
 
+- **scripts/grant_superuser.py** – Grant superuser to an existing user by email or id (`DATABASE_URL` only). See [docs/superuser.md](docs/superuser.md).
 - **scripts/purge_soft_deleted.py** – Purge soft-deleted rows older than `PURGE_SOFT_DELETED_AFTER_WEEKS` (run as needed or via cron).
+- **scripts/repair_stale_relationships.py** – Repair stale relationship rows (maintenance).
 
 ## License
 

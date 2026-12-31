@@ -1,68 +1,61 @@
-"""MCP tools for Flit PKM — registered on flit_mcp_router."""
+"""MCP tools for Flit PKM — six agent verbs on flit_mcp_router."""
 
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from exceptions import NotFoundError, ValidationError
-from flit_mcp.auth.context import McpAuthContext
+from exceptions import ConflictError, NotFoundError, ValidationError
 from flit_mcp.auth.contextvar import get_current_mcp_auth
-from flit_mcp.auth.dependencies import require_mcp_write
+from flit_mcp.auth.dependencies import require_mcp_apply, require_mcp_propose
 from flit_mcp.db import mcp_db_session
 from flit_mcp.errors import note_not_found
 from flit_mcp.graph import normalize_return_format, query_note_graph
 from flit_mcp.note_response import (
     DEFAULT_LIST_SNIPPET_CHARS,
-    ReturnMode,
     normalize_return_mode,
-    shape_note_detail_dict,
     shape_note_dict,
 )
 from flit_mcp.router_setup import flit_mcp_router
-from flit_mcp.serialize import dump_model, dump_models
-from flit_mcp.server_info import MCP_MAX_BATCH_NOTE_IDS
-from flit_mcp.tool_meta import TOOL_META, search_tool_metas
+from flit_mcp.serialize import dump_model
 from models.note import Note, NoteType
 from models.relationship import RelationshipType
-from schemas.category import CategoryCreate, CategoryRead, CategoryUpdate
-from schemas.note import NoteCreate, NoteCreateRequest, NoteDetailRead, NoteRead, NoteUpdate
-from schemas.note_category import NoteCategoryCreate, NoteCategoryRead
+from schemas.category import CategoryCreate, CategoryRead
+from schemas.note import NoteCreate, NoteRead
+from schemas.note_category import NoteCategoryCreate
+from schemas.note_line_edit import NoteLineEditPropose
 from schemas.relationship import RelationshipCreate, RelationshipRead
-from service.access_code import get_active_access_grant
-from service.billing import SUBSCRIPTION_STATUS_ACTIVE, get_subscription_for_user
-from service.category import (
-    create_category as create_category_svc,
-    delete_category as delete_category_svc,
-    get_all_categories,
-    get_category_or_404,
-    update_category as update_category_svc,
-)
+from service.category import create_category as create_category_svc
+from service.category import get_category_by_name
 from service.note import (
     create_note as create_note_svc,
     delete_note as delete_note_svc,
     get_note_or_404,
-    get_notes_by_ids,
     get_notes_by_user,
-    update_note as update_note_svc,
 )
-from service.note_category import (
-    link_note_category,
-    list_categories_for_note,
-    unlink_note_category,
+from service.note_category import link_note_category, list_categories_for_note
+from service.note_line_edit import (
+    accept_line_edits,
+    edit_to_read,
+    list_line_edits,
+    pending_count,
+    pending_counts_for_notes,
+    propose_line_edit,
+    reject_line_edits,
+    split_lines,
 )
 from service.relationship import (
     create_relationship as create_relationship_svc,
-    delete_relationship_for_user as delete_relationship_for_user_svc,
     filter_relationships_with_active_peers,
     list_relationships_for_note,
 )
-from service.user import get_user
 
 SortByField = Literal["updated_at", "created_at", "title"]
 SortOrder = Literal["asc", "desc"]
+ReviewAction = Literal["list", "accept", "reject"]
+EditOp = Literal["replace", "delete", "insert_after"]
+EditTarget = Literal["title", "body"]
 
 
 def _parse_optional_datetime(value: str | None) -> datetime | None:
@@ -90,145 +83,149 @@ async def _get_owned_note(db: AsyncSession, note_id: int, user_id: int) -> Note:
         raise note_not_found(note_id) from None
 
 
-async def _build_note_detail_read(
-    db: AsyncSession,
-    note_id: int,
-    user_id: int,
-    note: Note,
-) -> NoteDetailRead:
-    """Match REST GET /notes/{id} — categories and owned peer relationships."""
+async def _note_graph_fields(
+    db: AsyncSession, note_id: int, user_id: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     categories_raw = await list_categories_for_note(db, note_id)
     categories = [
-        CategoryRead.model_validate(c)
+        dump_model(CategoryRead.model_validate(c))
         for c in categories_raw
         if c.user_id == user_id
     ]
-
     relationships_raw = await list_relationships_for_note(
         db, note_id, skip=0, limit=1000
     )
     filtered_rels = await filter_relationships_with_active_peers(
         db, note_id, user_id, relationships_raw
     )
-    relationships = [RelationshipRead.model_validate(r) for r in filtered_rels]
+    relationships = [dump_model(RelationshipRead.model_validate(r)) for r in filtered_rels]
+    return categories, relationships
 
-    return NoteDetailRead(
-        **NoteRead.model_validate(note).model_dump(),
-        categories=categories,
-        relationships=relationships,
+
+async def _read_payload(
+    db: AsyncSession,
+    note: Note,
+    user_id: int,
+    *,
+    return_mode: str = "full",
+    max_content_chars: int | None = None,
+) -> dict[str, Any]:
+    mode = normalize_return_mode(return_mode)
+    edits = await list_line_edits(db, note.id, user_id)
+    categories, relationships = await _note_graph_fields(db, note.id, user_id)
+    payload = dump_model(NoteRead.model_validate(note))
+    payload["markdown"] = payload.get("content") or ""
+    payload["line_count"] = len(split_lines(note.content))
+    payload["pending_count"] = len(edits)
+    payload["pending"] = [dump_model(edit_to_read(e)) for e in edits]
+    payload["categories"] = categories
+    payload["relationships"] = relationships
+    shaped = shape_note_dict(
+        payload,
+        return_mode=mode,
+        max_content_chars=max_content_chars,
     )
+    if mode == "metadata":
+        shaped.pop("markdown", None)
+    elif mode == "snippet":
+        shaped["markdown"] = shaped.get("content") or ""
+    elif max_content_chars is not None:
+        shaped["markdown"] = shaped.get("content") or ""
+    return shaped
 
 
 @flit_mcp_router.tool()
-async def search_tools(
+async def search(
     query: Annotated[
-        str,
-        Field(
-            description=(
-                "Natural language or keywords describing the capability you need "
-                "(e.g. 'create note', 'graph', 'categories')."
-            ),
-            min_length=1,
-        ),
-    ],
-    group: Annotated[
         str | None,
-        Field(
-            description=(
-                "Optional category filter: discovery, notes, categories, "
-                "relationships, note_categories, user."
-            )
-        ),
+        Field(description="Full-text search in title and accepted content."),
     ] = None,
-    limit: Annotated[
-        int, Field(description="Maximum tools to return (1–50).", ge=1, le=50)
-    ] = 10,
-) -> list[dict[str, Any]]:
-    """Find relevant MCP tools without loading full input schemas.
-
-    Requires read scope. Prefer this for progressive discovery before tools/list
-    or GET /mcp/catalog?detail=full. Returns only tools visible for the current
-    token scope (write tools omitted for read-only tokens).
-    """
-    ctx = get_current_mcp_auth()
-    descriptions = {
-        name: meta.short_description for name, meta in TOOL_META.items()
-    }
-    return search_tool_metas(
-        query,
-        group=group,
-        limit=limit,
-        allow_write=ctx.allows_write(),
-        descriptions=descriptions,
-    )
-
-
-@flit_mcp_router.tool()
-async def list_notes(
-    skip: Annotated[int, Field(description="Number of notes to skip for pagination.", ge=0)] = 0,
-    limit: Annotated[
-        int, Field(description="Maximum notes to return (1–1000).", ge=1, le=1000)
-    ] = 100,
-    category_name: Annotated[
+    category: Annotated[
         str | None,
         Field(description="Exact category name filter."),
     ] = None,
-    search: Annotated[
-        str | None,
-        Field(description="Full-text search query (prefix, substring, fuzzy)."),
+    linked_to: Annotated[
+        int | None,
+        Field(description="If set, search the relationship graph starting from this note id."),
     ] = None,
-    pinned_only: Annotated[
-        bool, Field(description="When true, return only pinned notes.")
-    ] = False,
-    updated_after: Annotated[
+    relation_type: Annotated[
         str | None,
-        Field(description="Include notes updated at or after this ISO datetime."),
+        Field(
+            description=(
+                "Optional graph filter: FOLLOWS_ON, SIMILAR_TO, CONTRADICTS, "
+                "REFERENCES, RELATED_TO. Used with linked_to."
+            )
+        ),
+    ] = None,
+    max_depth: Annotated[
+        int, Field(description="Graph depth when linked_to is set (1–3).", ge=1, le=3)
+    ] = 2,
+    skip: Annotated[int, Field(description="Notes to skip (list search only).", ge=0)] = 0,
+    limit: Annotated[
+        int, Field(description="Maximum notes to return (1–100).", ge=1, le=100)
+    ] = 20,
+    pinned_only: Annotated[bool, Field(description="When true, only pinned notes.")] = False,
+    updated_after: Annotated[
+        str | None, Field(description="ISO datetime lower bound on updated_at.")
     ] = None,
     updated_before: Annotated[
-        str | None,
-        Field(description="Include notes updated at or before this ISO datetime."),
+        str | None, Field(description="ISO datetime upper bound on updated_at.")
     ] = None,
     sort_by: Annotated[
-        str,
-        Field(description="Sort field when not searching: updated_at, created_at, or title."),
+        str, Field(description="Sort field: updated_at, created_at, or title.")
     ] = "updated_at",
-    sort_order: Annotated[
-        str, Field(description="Sort direction: asc or desc.")
-    ] = "desc",
+    sort_order: Annotated[str, Field(description="Sort direction: asc or desc.")] = "desc",
     return_mode: Annotated[
-        str,
-        Field(description="Content shape: full, metadata (omit content), or snippet."),
-    ] = "full",
+        str, Field(description="Content shape: full, metadata, or snippet.")
+    ] = "snippet",
+    return_format: Annotated[
+        str, Field(description="Graph shape when linked_to is set: flat or tree.")
+    ] = "flat",
     max_content_chars: Annotated[
-        int | None,
-        Field(description="Truncate content to this length (full/snippet modes)."),
+        int | None, Field(description="Truncate content in full/snippet modes.")
     ] = None,
-) -> list[dict[str, Any]]:
-    """List notes for discovery before get_note or get_notes.
+) -> dict[str, Any] | list[dict[str, Any]]:
+    """Find notes by text, category, or relationship graph.
 
-    Requires read scope. Returns only the authenticated user's notes.
-    Use return_mode=metadata or snippet to reduce token usage in list responses.
+    Requires read scope. Meaning-based search is not implemented yet; `query` uses
+    the current prefix/substring/fuzzy index. Returns accepted note text only.
     """
     ctx = get_current_mcp_auth()
     mode = normalize_return_mode(return_mode)
-    limit = min(max(limit, 1), 1000)
     async with mcp_db_session() as db:
+        if linked_to is not None:
+            await _get_owned_note(db, linked_to, ctx.user_id)
+            graph = await query_note_graph(
+                db,
+                ctx.user_id,
+                linked_to,
+                relation_type=relation_type,
+                max_depth=max_depth,
+                limit=limit,
+                return_mode=mode,
+                return_format=normalize_return_format(return_format),
+                max_content_chars=max_content_chars,
+            )
+            return graph
+
         notes = await get_notes_by_user(
             db,
             ctx.user_id,
             skip=skip,
             limit=limit,
-            category_name=category_name.strip() if category_name else None,
-            search=search.strip() if search else None,
+            category_name=category.strip() if category else None,
+            search=query.strip() if query else None,
             pinned_only=pinned_only,
             updated_after=_parse_optional_datetime(updated_after),
             updated_before=_parse_optional_datetime(updated_before),
             sort_by=_normalize_sort_by(sort_by),
             sort_order=_normalize_sort_order(sort_order),
         )
+        counts = await pending_counts_for_notes(db, [n.id for n in notes])
         shaped = []
         for n in notes:
             d = dump_model(NoteRead.model_validate(n))
+            d["pending_count"] = counts.get(n.id, 0)
             shaped.append(
                 shape_note_dict(
                     d,
@@ -241,492 +238,233 @@ async def list_notes(
 
 
 @flit_mcp_router.tool()
-async def get_note(
-    note_id: Annotated[int, Field(description="Note id from list_notes or get_notes.")],
+async def read(
+    note_id: Annotated[int, Field(description="Note id from search.")],
     return_mode: Annotated[
-        str,
-        Field(description="Content shape: full, metadata (omit content), or snippet."),
+        str, Field(description="Content shape: full, metadata, or snippet.")
     ] = "full",
     max_content_chars: Annotated[
-        int | None,
-        Field(description="Truncate content to this length (full/snippet modes)."),
+        int | None, Field(description="Truncate markdown in full/snippet modes.")
     ] = None,
 ) -> dict[str, Any]:
-    """Retrieve one note by id with categories and relationships.
+    """Read accepted markdown for a note, plus pending-edit status.
 
-    Requires read scope. Call after list_notes to fetch full detail for a candidate id.
+    Requires read scope. `markdown` is the accepted body. Pending proposals are
+    listed separately and are not applied until review accept.
+    Line indexes for edit are 0-based splits of `markdown` on newline.
     """
     ctx = get_current_mcp_auth()
-    mode = normalize_return_mode(return_mode)
     async with mcp_db_session() as db:
         note = await _get_owned_note(db, note_id, ctx.user_id)
-        detail = await _build_note_detail_read(db, note_id, ctx.user_id, note)
-        return shape_note_detail_dict(
-            dump_model(detail),
-            return_mode=mode,
-            max_content_chars=max_content_chars,
-        )
-
-
-@flit_mcp_router.tool()
-async def get_notes(
-    note_ids: Annotated[
-        list[int],
-        Field(description="Note ids to retrieve (max 50). Order is preserved for found notes."),
-    ],
-    include_categories: Annotated[
-        bool, Field(description="Include linked categories per note.")
-    ] = False,
-    include_relationships: Annotated[
-        bool, Field(description="Include peer relationships per note.")
-    ] = False,
-    return_mode: Annotated[
-        str,
-        Field(description="Content shape: full, metadata, or snippet."),
-    ] = "full",
-    max_content_chars: Annotated[
-        int | None,
-        Field(description="Truncate content to this length."),
-    ] = None,
-) -> dict[str, Any]:
-    """Retrieve multiple notes by id in one call.
-
-    Requires read scope. Returns found notes and missing_ids for ids not found or not owned.
-    """
-    ctx = get_current_mcp_auth()
-    mode = normalize_return_mode(return_mode)
-    if len(note_ids) > MCP_MAX_BATCH_NOTE_IDS:
-        raise ValidationError(
-            f"note_ids may contain at most {MCP_MAX_BATCH_NOTE_IDS} ids"
-        )
-    if not note_ids:
-        return {"found": [], "missing_ids": []}
-
-    unique_requested = list(dict.fromkeys(note_ids))
-    async with mcp_db_session() as db:
-        notes = await get_notes_by_ids(db, ctx.user_id, note_ids)
-        found_ids = {n.id for n in notes}
-        missing_ids = [nid for nid in unique_requested if nid not in found_ids]
-
-        found: list[dict[str, Any]] = []
-        for note in notes:
-            if include_categories or include_relationships:
-                detail = await _build_note_detail_read(
-                    db, note.id, ctx.user_id, note
-                )
-                shaped = shape_note_detail_dict(
-                    dump_model(detail),
-                    return_mode=mode,
-                    max_content_chars=max_content_chars,
-                )
-            else:
-                shaped = shape_note_dict(
-                    dump_model(NoteRead.model_validate(note)),
-                    return_mode=mode,
-                    max_content_chars=max_content_chars,
-                )
-            found.append(shaped)
-
-        return {"found": found, "missing_ids": missing_ids}
-
-
-@flit_mcp_router.tool()
-async def query_graph(
-    starting_id: Annotated[int, Field(description="Note id to begin graph traversal from.")],
-    relation_type: Annotated[
-        str | None,
-        Field(
-            description=(
-                "Optional relationship type filter: FOLLOWS_ON, SIMILAR_TO, "
-                "CONTRADICTS, REFERENCES, RELATED_TO."
-            )
-        ),
-    ] = None,
-    max_depth: Annotated[
-        int, Field(description="Maximum hops from starting_id (1–3).", ge=1, le=3)
-    ] = 2,
-    limit: Annotated[
-        int, Field(description="Maximum nodes to return (1–50).", ge=1, le=50)
-    ] = 50,
-    return_mode: Annotated[
-        str,
-        Field(description="Node content shape: full, metadata, or snippet."),
-    ] = "snippet",
-    max_content_chars: Annotated[
-        int | None,
-        Field(description="Truncate node content to this length."),
-    ] = None,
-    return_format: Annotated[
-        str,
-        Field(
-            description=(
-                'Result structure: "flat" (nodes + edges list, default) or '
-                '"tree" (nested root with children by traversal path).'
-            )
-        ),
-    ] = "flat",
-) -> dict[str, Any]:
-    """Traverse note relationships from a starting note via BFS.
-
-    Requires read scope. Use return_format=flat (default) for efficient listing,
-    or return_format=tree when relational depth and branching paths matter.
-    Only includes notes owned by the authenticated user.
-    """
-    ctx = get_current_mcp_auth()
-    mode = normalize_return_mode(return_mode)
-    fmt = normalize_return_format(return_format)
-    async with mcp_db_session() as db:
-        await _get_owned_note(db, starting_id, ctx.user_id)
-        return await query_note_graph(
+        return await _read_payload(
             db,
+            note,
             ctx.user_id,
-            starting_id,
-            relation_type=relation_type,
-            max_depth=max_depth,
-            limit=limit,
-            return_mode=mode,
-            return_format=fmt,
+            return_mode=return_mode,
             max_content_chars=max_content_chars,
         )
 
 
 @flit_mcp_router.tool()
-async def create_note(
+async def write(
     title: Annotated[str, Field(description="Note title.", min_length=1)],
-    content: Annotated[str, Field(description="Note body content.", min_length=1)],
-    pinned: Annotated[bool, Field(description="Pin the note for priority listing.")] = False,
-    color: Annotated[str, Field(description="Display color (hex or name).")] = "",
+    content: Annotated[str, Field(description="Accepted markdown body.", min_length=1)],
+    categories: Annotated[
+        list[str] | None,
+        Field(description="Category names to attach. Missing names are created."),
+    ] = None,
+    related_to: Annotated[
+        list[int] | None,
+        Field(description="Note ids to link with RELATED_TO after create."),
+    ] = None,
+    relationship_type: Annotated[
+        str, Field(description="Relationship type used with related_to.")
+    ] = "RELATED_TO",
+    pinned: Annotated[bool, Field(description="Pin the note.")] = False,
+    color: Annotated[str, Field(description="Display color.")] = "",
 ) -> dict[str, Any]:
-    """Create a new note owned by the authenticated user.
+    """Create a new note with accepted markdown. Requires apply scope.
 
-    Requires read write scope. Notes are always created as BASE type.
-    When to use: capture new knowledge before linking categories or relationships.
-    Prerequisite: none. On not-found later, verify ids via list_notes.
+    Optional categories and relationships are applied immediately. Body edits
+    after create go through edit + review, not a full rewrite.
     """
     ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    body = NoteCreateRequest(
-        title=title,
-        content=content,
-        type=NoteType.BASE,
-        pinned=pinned,
-        color=color,
-    )
+    require_mcp_apply(ctx)
+    if relationship_type not in RelationshipType.__members__:
+        raise ValidationError(
+            "relationship_type must be one of: FOLLOWS_ON, SIMILAR_TO, "
+            "CONTRADICTS, REFERENCES, RELATED_TO"
+        )
     async with mcp_db_session() as db:
-        note_create = NoteCreate(**body.model_dump(), user_id=ctx.user_id)
-        note = await create_note_svc(db, note_create)
-        return dump_model(NoteRead.model_validate(note))
+        note = await create_note_svc(
+            db,
+            NoteCreate(
+                title=title,
+                content=content,
+                type=NoteType.BASE,
+                pinned=pinned,
+                color=color,
+                user_id=ctx.user_id,
+            ),
+        )
+        for name in categories or []:
+            cleaned = name.strip()
+            if not cleaned:
+                continue
+            cat = await get_category_by_name(db, ctx.user_id, cleaned)
+            if cat is None:
+                cat = await create_category_svc(
+                    db, CategoryCreate(name=cleaned), ctx.user_id
+                )
+            try:
+                await link_note_category(
+                    db,
+                    NoteCategoryCreate(note_id=note.id, category_id=cat.id),
+                    ctx.user_id,
+                )
+            except ConflictError:
+                pass
+        for peer_id in related_to or []:
+            try:
+                await create_relationship_svc(
+                    db,
+                    RelationshipCreate(
+                        note_a_id=note.id,
+                        note_b_id=peer_id,
+                        type=RelationshipType(relationship_type),
+                    ),
+                    ctx.user_id,
+                )
+            except ConflictError:
+                pass
+        return await _read_payload(db, note, ctx.user_id)
 
 
 @flit_mcp_router.tool()
-async def update_note(
-    note_id: Annotated[int, Field(description="Note id to update.")],
-    title: Annotated[str | None, Field(description="New title (omit to leave unchanged).")] = None,
-    content: Annotated[
-        str | None, Field(description="New content — replaces entire body.")
+async def edit(
+    note_id: Annotated[int, Field(description="Note id to propose a change on.")],
+    op: Annotated[EditOp, Field(description="replace, delete, or insert_after.")],
+    expected: Annotated[
+        str,
+        Field(
+            description=(
+                "Accepted text that must still match: the target line, the neighbor "
+                "line for insert_after, or the current title."
+            )
+        ),
+    ],
+    new_text: Annotated[
+        str | None,
+        Field(description="Replacement or inserted single line. Omit for delete."),
     ] = None,
-    pinned: Annotated[bool | None, Field(description="New pinned state.")] = None,
-    color: Annotated[str | None, Field(description="New display color.")] = None,
+    line: Annotated[
+        int | None,
+        Field(description="0-based accepted line index for replace/delete."),
+    ] = None,
+    after_line: Annotated[
+        int | None,
+        Field(description="Insert after this accepted line; -1 inserts at the start."),
+    ] = None,
+    target: Annotated[
+        EditTarget, Field(description="body (default) or title.")
+    ] = "body",
 ) -> dict[str, Any]:
-    """Update note fields. Requires read write scope. Only provided fields are changed.
+    """Propose a single-line splice. Requires propose scope (or apply).
 
-    When to use: rename, recolor, pin, or replace the full body.
-    To add text without replacing the body, use append_to_note instead.
-    Error hint: if the note is missing, verify the id via list_notes.
+    Accepted markdown does not change until review accept. One pending op is kept
+    per title, per line, and per insert-after anchor; a new edit replaces that slot.
+    Stale `expected` text is rejected — call read and retry.
     """
     ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
+    require_mcp_propose(ctx)
     async with mcp_db_session() as db:
         await _get_owned_note(db, note_id, ctx.user_id)
-        payload: dict[str, Any] = {}
-        if title is not None:
-            payload["title"] = title
-        if content is not None:
-            payload["content"] = content
-        if pinned is not None:
-            payload["pinned"] = pinned
-        if color is not None:
-            payload["color"] = color
-        updated = await update_note_svc(db, note_id, NoteUpdate(**payload))
-        return dump_model(NoteRead.model_validate(updated))
+        note, pending = await propose_line_edit(
+            db,
+            note_id,
+            ctx.user_id,
+            NoteLineEditPropose(
+                op=op,
+                expected=expected,
+                new_text=new_text,
+                line=line,
+                after_line=after_line,
+                target=target,
+            ),
+        )
+        count = await pending_count(db, note_id)
+        return {
+            "note_id": note.id,
+            "version": note.version,
+            "pending_count": count,
+            "edit": dump_model(edit_to_read(pending)),
+        }
 
 
 @flit_mcp_router.tool()
-async def append_to_note(
-    note_id: Annotated[int, Field(description="Note id to append to.")],
-    content: Annotated[str, Field(description="Text to append to the note body.", min_length=1)],
-    separator: Annotated[
-        str, Field(description="String inserted between existing and new content.")
-    ] = "\n\n",
+async def review(
+    note_id: Annotated[int, Field(description="Note id whose pending edits to review.")],
+    action: Annotated[
+        ReviewAction,
+        Field(description="list (default), accept, or reject."),
+    ] = "list",
+    slot_kind: Annotated[
+        str | None,
+        Field(description="Optional slot: title, line, or insert_after."),
+    ] = None,
+    anchor: Annotated[
+        int | None,
+        Field(description="Slot anchor. Required with slot_kind to accept/reject one edit."),
+    ] = None,
 ) -> dict[str, Any]:
-    """Append text to a note without replacing the full content.
+    """List pending edits, or accept/reject them.
 
-    Requires read write scope. When to use: logs, meeting notes, or incremental capture.
-    Prerequisite: note_id from list_notes / create_note. Prefer over update_note when
-    preserving existing body text.
+    Read tokens may list. Accept and reject require apply scope.
+    Omit slot_kind/anchor to accept or reject every pending edit on the note.
+    To change a proposal, call edit again on the same slot.
     """
     ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
+    if action not in ("list", "accept", "reject"):
+        raise ValidationError("action must be list, accept, or reject")
+    if action in ("accept", "reject"):
+        require_mcp_apply(ctx)
     async with mcp_db_session() as db:
         note = await _get_owned_note(db, note_id, ctx.user_id)
-        new_content = note.content + separator + content
-        updated = await update_note_svc(
-            db, note_id, NoteUpdate(content=new_content)
-        )
-        return dump_model(NoteRead.model_validate(updated))
+        if action == "list":
+            edits = await list_line_edits(db, note_id, ctx.user_id)
+            return {
+                "note_id": note.id,
+                "version": note.version,
+                "pending_count": len(edits),
+                "edits": [dump_model(edit_to_read(e)) for e in edits],
+            }
+        if action == "accept":
+            note = await accept_line_edits(
+                db,
+                note_id,
+                ctx.user_id,
+                slot_kind=slot_kind,
+                anchor=anchor,
+            )
+        else:
+            note = await reject_line_edits(
+                db,
+                note_id,
+                ctx.user_id,
+                slot_kind=slot_kind,
+                anchor=anchor,
+            )
+        return await _read_payload(db, note, ctx.user_id)
 
 
 @flit_mcp_router.tool()
-async def delete_note(
+async def delete(
     note_id: Annotated[int, Field(description="Note id to soft-delete.")],
 ) -> dict[str, bool]:
-    """Soft-delete a note. Requires read write scope.
-
-    When to use: permanently hide a note from listings. Verify note_id via list_notes first.
-    """
+    """Soft-delete a note and drop its pending edits. Requires apply scope."""
     ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
+    require_mcp_apply(ctx)
     async with mcp_db_session() as db:
+        await _get_owned_note(db, note_id, ctx.user_id)
         await delete_note_svc(db, note_id, ctx.user_id)
         return {"deleted": True}
-
-
-@flit_mcp_router.tool()
-async def list_categories(
-    skip: Annotated[int, Field(description="Categories to skip.", ge=0)] = 0,
-    limit: Annotated[
-        int, Field(description="Maximum categories to return (1–1000).", ge=1, le=1000)
-    ] = 100,
-) -> list[dict[str, Any]]:
-    """List categories for the authenticated user. Requires read scope.
-
-    When to use: discover category ids before link_note_to_category or filtering list_notes.
-    """
-    ctx = get_current_mcp_auth()
-    limit = min(max(limit, 1), 1000)
-    async with mcp_db_session() as db:
-        cats = await get_all_categories(db, ctx.user_id, skip=skip, limit=limit)
-        return dump_models([CategoryRead.model_validate(c) for c in cats])
-
-
-@flit_mcp_router.tool()
-async def get_category(
-    category_id: Annotated[int, Field(description="Category id.")],
-) -> dict[str, Any]:
-    """Retrieve a category by id. Requires read scope.
-
-    Prerequisite: category_id from list_categories. Error if missing or not owned.
-    """
-    ctx = get_current_mcp_auth()
-    async with mcp_db_session() as db:
-        cat = await get_category_or_404(db, category_id, ctx.user_id)
-        return dump_model(CategoryRead.model_validate(cat))
-
-
-@flit_mcp_router.tool()
-async def create_category(
-    name: Annotated[str, Field(description="Category name.", min_length=1)],
-) -> dict[str, Any]:
-    """Create a category. Requires read write scope.
-
-    When to use: introduce a new organization label before linking notes to it.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        cat = await create_category_svc(db, CategoryCreate(name=name), ctx.user_id)
-        return dump_model(CategoryRead.model_validate(cat))
-
-
-@flit_mcp_router.tool()
-async def update_category(
-    category_id: Annotated[int, Field(description="Category id to rename.")],
-    name: Annotated[str, Field(description="New category name.", min_length=1)],
-) -> dict[str, Any]:
-    """Rename a category. Requires read write scope.
-
-    Prerequisite: category_id from list_categories. Does not move notes.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        cat = await update_category_svc(
-            db, category_id, CategoryUpdate(name=name), ctx.user_id
-        )
-        return dump_model(CategoryRead.model_validate(cat))
-
-
-@flit_mcp_router.tool()
-async def delete_category(
-    category_id: Annotated[int, Field(description="Category id to delete.")],
-) -> dict[str, bool]:
-    """Delete a category. Requires read write scope.
-
-    When to use: remove an unused label. Verify category_id via list_categories first.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        await delete_category_svc(db, category_id, ctx.user_id)
-        return {"deleted": True}
-
-
-@flit_mcp_router.tool()
-async def list_relationships(
-    note_id: Annotated[int, Field(description="Note id whose relationships to list.")],
-    skip: Annotated[int, Field(description="Relationships to skip.", ge=0)] = 0,
-    limit: Annotated[
-        int, Field(description="Maximum relationships to return.", ge=1, le=1000)
-    ] = 100,
-) -> list[dict[str, Any]]:
-    """List relationships for one note (1-hop adjacency). Requires read scope.
-
-    When to use: inspect direct links before query_graph multi-hop traversal.
-    Prerequisite: note_id from list_notes.
-    """
-    ctx = get_current_mcp_auth()
-    async with mcp_db_session() as db:
-        await _get_owned_note(db, note_id, ctx.user_id)
-        rels = await list_relationships_for_note(db, note_id, skip=skip, limit=limit)
-        return dump_models([RelationshipRead.model_validate(r) for r in rels])
-
-
-@flit_mcp_router.tool()
-async def create_relationship(
-    note_a_id: Annotated[int, Field(description="First note id.")],
-    note_b_id: Annotated[int, Field(description="Second note id.")],
-    type: Annotated[
-        str,
-        Field(
-            description=(
-                "Relationship type: FOLLOWS_ON, SIMILAR_TO, CONTRADICTS, "
-                "REFERENCES, or RELATED_TO."
-            )
-        ),
-    ] = "RELATED_TO",
-) -> dict[str, Any]:
-    """Create a relationship between two notes. Requires read write scope.
-
-    When to use: connect related knowledge after create_note / list_notes.
-    Both notes must be owned; verify ids via list_notes if the call fails.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        if type not in RelationshipType.__members__:
-            raise ValidationError(
-                "type must be one of: FOLLOWS_ON, SIMILAR_TO, CONTRADICTS, "
-                "REFERENCES, RELATED_TO"
-            )
-        rel_type = RelationshipType(type)
-        rel = await create_relationship_svc(
-            db,
-            RelationshipCreate(
-                note_a_id=note_a_id,
-                note_b_id=note_b_id,
-                type=rel_type,
-            ),
-            ctx.user_id,
-        )
-        return dump_model(RelationshipRead.model_validate(rel))
-
-
-@flit_mcp_router.tool()
-async def delete_relationship(
-    note_a_id: Annotated[int, Field(description="First note id of the relationship.")],
-    note_b_id: Annotated[int, Field(description="Second note id of the relationship.")],
-) -> dict[str, bool]:
-    """Delete a relationship between two notes. Requires read write scope.
-
-    Prerequisite: note ids from list_relationships or query_graph.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        await delete_relationship_for_user_svc(
-            db, note_a_id, note_b_id, ctx.user_id
-        )
-        return {"deleted": True}
-
-
-@flit_mcp_router.tool()
-async def list_note_categories(
-    note_id: Annotated[int, Field(description="Note id whose categories to list.")],
-) -> list[dict[str, Any]]:
-    """List categories linked to a note. Requires read scope.
-
-    When to use: inspect organization before linking or unlinking categories.
-    """
-    ctx = get_current_mcp_auth()
-    async with mcp_db_session() as db:
-        await _get_owned_note(db, note_id, ctx.user_id)
-        cats = await list_categories_for_note(db, note_id)
-        owned = [c for c in cats if c.user_id == ctx.user_id]
-        return dump_models([CategoryRead.model_validate(c) for c in owned])
-
-
-@flit_mcp_router.tool()
-async def link_note_to_category(
-    note_id: Annotated[int, Field(description="Note id to link.")],
-    category_id: Annotated[int, Field(description="Category id to link to.")],
-) -> dict[str, Any]:
-    """Link a note to a category. Requires read write scope.
-
-    When to use: organize after create_note. Prerequisite: ids from list_notes and
-    list_categories (or create_category).
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        await _get_owned_note(db, note_id, ctx.user_id)
-        await get_category_or_404(db, category_id, ctx.user_id)
-        link = await link_note_category(
-            db,
-            NoteCategoryCreate(note_id=note_id, category_id=category_id),
-            ctx.user_id,
-        )
-        return dump_model(NoteCategoryRead.model_validate(link))
-
-
-@flit_mcp_router.tool()
-async def unlink_note_from_category(
-    note_id: Annotated[int, Field(description="Note id to unlink.")],
-    category_id: Annotated[int, Field(description="Category id to remove.")],
-) -> dict[str, bool]:
-    """Remove a note–category link. Requires read write scope.
-
-    Prerequisite: confirm the link via list_note_categories first.
-    """
-    ctx = get_current_mcp_auth()
-    require_mcp_write(ctx)
-    async with mcp_db_session() as db:
-        await _get_owned_note(db, note_id, ctx.user_id)
-        await get_category_or_404(db, category_id, ctx.user_id)
-        await unlink_note_category(db, note_id, category_id)
-        return {"deleted": True}
-
-
-@flit_mcp_router.tool()
-async def get_user_profile() -> dict[str, Any]:
-    """Get the authenticated user's profile and subscription summary. Requires read scope.
-
-    When to use: check entitlement_active before heavy write workflows.
-    """
-    ctx = get_current_mcp_auth()
-    async with mcp_db_session() as db:
-        user = await get_user(db, ctx.user_id)
-        if not user:
-            raise NotFoundError("User not found")
-        sub = await get_subscription_for_user(db, ctx.user_id)
-        grant = await get_active_access_grant(db, ctx.user_id)
-        entitlement_active = bool(
-            grant or (sub and sub.status == SUBSCRIPTION_STATUS_ACTIVE)
-        )
-        return {
-            "id": user.id,
-            "email": user.email,
-            "username": user.username,
-            "is_active": user.is_active,
-            "is_verified": user.is_verified,
-            "entitlement_active": entitlement_active,
-        }

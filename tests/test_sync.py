@@ -373,7 +373,7 @@ async def test_sync_compare_notes_with_oauth_token(
     user = sync_test_data["user"]
     app = sync_test_data["connected_app"]
     access_token, _ = await issue_tokens_for_connected_app(
-        test_db_session, app.id, user.id
+        test_db_session, app.id, user.id, scopes="apply"
     )
     await test_db_session.commit()
 
@@ -396,7 +396,7 @@ async def test_sync_returns_403_when_billing_configured_and_no_subscription(
     user = sync_test_data["user"]
     app = sync_test_data["connected_app"]
     access_token, _ = await issue_tokens_for_connected_app(
-        test_db_session, app.id, user.id
+        test_db_session, app.id, user.id, scopes="apply"
     )
     await test_db_session.commit()
 
@@ -429,7 +429,7 @@ async def test_sync_returns_200_when_billing_configured_and_active_subscription(
     test_db_session.add(plan_sub)
     await test_db_session.flush()
     access_token, _ = await issue_tokens_for_connected_app(
-        test_db_session, app.id, user.id
+        test_db_session, app.id, user.id, scopes="apply"
     )
     await test_db_session.commit()
 

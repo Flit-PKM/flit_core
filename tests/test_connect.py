@@ -88,6 +88,7 @@ async def test_exchange_success(
             "device_name": "MacBook Pro",
             "platform": "macOS",
             "app_version": "1.0.0",
+            "scope": "apply",
         },
     )
     assert r.status_code == status.HTTP_200_OK
@@ -111,6 +112,7 @@ async def test_exchange_invalid_code(
             "device_name": "Mac",
             "platform": "macOS",
             "app_version": "1.0.0",
+            "scope": "apply",
         },
     )
     assert r.status_code == status.HTTP_400_BAD_REQUEST
@@ -143,6 +145,7 @@ async def test_exchange_already_used(
         "device_name": "Mac",
         "platform": "macOS",
         "app_version": "1.0.0",
+        "scope": "apply",
     }
     r1 = test_client.post("/api/connect/exchange", json=payload)
     assert r1.status_code == status.HTTP_200_OK
@@ -176,6 +179,7 @@ async def test_exchange_expired_code(
             "device_name": "Mac",
             "platform": "macOS",
             "app_version": "1.0.0",
+            "scope": "apply",
         },
     )
     assert r.status_code == status.HTTP_400_BAD_REQUEST
@@ -204,6 +208,7 @@ async def test_exchange_rejects_mcp_app_slug(
             "device_name": "Agent",
             "platform": "macOS",
             "app_version": "1.0.0",
+            "scope": "apply",
         },
     )
     assert r.status_code == status.HTTP_400_BAD_REQUEST
@@ -238,6 +243,7 @@ async def test_connect_then_refresh(
             "device_name": "iPhone",
             "platform": "iOS",
             "app_version": "2.0.0",
+            "scope": "apply",
         },
     )
     assert ex.status_code == status.HTTP_200_OK

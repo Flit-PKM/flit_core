@@ -232,5 +232,8 @@ async def delete_note(session: AsyncSession, note_id: int, user_id: int) -> None
     if not note:
         raise NotFoundError("Note not found")
     await persistence_soft_delete_note(session, note)
+    from service.note_line_edit import clear_line_edits
+
+    await clear_line_edits(session, note_id)
     await soft_delete_relationships_for_note(session, note_id)
     logger.info("Note soft-deleted: id=%s", note_id)

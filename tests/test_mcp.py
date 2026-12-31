@@ -57,13 +57,27 @@ def _tools_call(test_client, token: str, name: str, arguments: dict | None = Non
     return data
 
 
+def _resources_read(test_client, token: str, uri: str) -> dict:
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "resources/read",
+        "params": {"uri": uri},
+    }
+    response = test_client.post("/mcp", headers=_mcp_headers(token), json=body)
+    assert response.status_code == 200
+    data = response.json()
+    assert "result" in data, data
+    return data
+
+
 @pytest.mark.asyncio
 async def test_oauth_protected_resource_metadata(mcp_enabled, test_client):
     response = test_client.get("/.well-known/oauth-protected-resource")
     assert response.status_code == 200
     data = response.json()
     assert data["resource"] == "http://testserver/mcp"
-    assert "read" in data["scopes_supported"]
+    assert set(data["scopes_supported"]) == {"read", "propose", "apply"}
 
 
 @pytest.mark.asyncio
@@ -103,19 +117,19 @@ async def test_mcp_list_notes_with_api_key(
         test_db_session,
         user_id=user.id,
         name="test",
-        scope="read write",
+        scope="apply",
     )
     await test_db_session.commit()
 
     create_data = _tools_call(
         test_client,
         plaintext,
-        "create_note",
+        "write",
         {"title": "MCP test note", "content": "Body for serialization test"},
     )
     assert "result" in create_data
 
-    data = _tools_call(test_client, plaintext, "list_notes", {"limit": 10})
+    data = _tools_call(test_client, plaintext, "search", {"limit": 10, "return_mode": "full"})
     assert "result" in data
     text = data["result"]["content"][0]["text"]
     notes = json.loads(text)
@@ -149,16 +163,17 @@ async def test_read_scope_hides_write_tools_from_list(
 
     data = _tools_list(test_client, plaintext)
     names = {t["name"] for t in data["result"]["tools"]}
-    assert "list_notes" in names
-    assert "get_note" in names
+    assert "search" in names
+    assert "read" in names
+    assert "review" in names
     assert names.isdisjoint(MCP_WRITE_TOOL_NAMES)
 
 
 @pytest.mark.asyncio
-async def test_read_write_scope_lists_all_tools(
+async def test_apply_scope_lists_all_tools(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
-    from flit_mcp.tool_access import MCP_WRITE_TOOL_NAMES
+    from flit_mcp.tool_access import MCP_MUTATION_TOOL_NAMES
 
     user_data = sample_user_data.copy()
     user_data["password_hash"] = get_password_hash(user_data.pop("password"))
@@ -168,14 +183,40 @@ async def test_read_write_scope_lists_all_tools(
     _, plaintext = await create_mcp_api_key(
         test_db_session,
         user_id=user.id,
-        name="read-write-list",
-        scope="read write",
+        name="apply-list",
+        scope="apply",
     )
     await test_db_session.commit()
 
     data = _tools_list(test_client, plaintext)
     names = {t["name"] for t in data["result"]["tools"]}
-    assert MCP_WRITE_TOOL_NAMES.issubset(names)
+    assert MCP_MUTATION_TOOL_NAMES.issubset(names)
+
+
+@pytest.mark.asyncio
+async def test_propose_scope_lists_edit_not_write(
+    mcp_enabled, test_client, test_db_session, sample_user_data
+):
+    from flit_mcp.tool_access import MCP_APPLY_TOOL_NAMES, MCP_PROPOSE_TOOL_NAMES
+
+    user_data = sample_user_data.copy()
+    user_data["password_hash"] = get_password_hash(user_data.pop("password"))
+    user = await create_user(test_db_session, user_data)
+    await test_db_session.commit()
+
+    _, plaintext = await create_mcp_api_key(
+        test_db_session,
+        user_id=user.id,
+        name="propose-list",
+        scope="propose",
+    )
+    await test_db_session.commit()
+
+    data = _tools_list(test_client, plaintext)
+    names = {t["name"] for t in data["result"]["tools"]}
+    assert "edit" in names
+    assert names.isdisjoint(MCP_APPLY_TOOL_NAMES)
+    assert MCP_PROPOSE_TOOL_NAMES.issubset(names)
 
 
 @pytest.mark.asyncio
@@ -198,15 +239,15 @@ async def test_read_scope_blocks_create_note(
     data = _tools_call(
         test_client,
         plaintext,
-        "create_note",
+        "write",
         {"title": "x", "content": "y"},
     )
     if "error" in data:
-        assert "read write" in data["error"]["message"].lower()
+        assert "apply" in data["error"]["message"].lower()
     else:
         result = data.get("result") or {}
         assert result.get("isError") is True
-        assert "read write" in result["content"][0]["text"].lower()
+        assert "apply" in result["content"][0]["text"].lower()
 
 
 @pytest.mark.asyncio
@@ -411,30 +452,36 @@ async def test_mcp_catalog_endpoint(test_client, monkeypatch):
     data = response.json()
     assert "tools" in data
     assert len(data["tools"]) >= 1
-    assert any(t["name"] == "list_notes" for t in data["tools"])
-    assert any(t["name"] == "search_tools" for t in data["tools"])
+    assert any(t["name"] == "search" for t in data["tools"])
+    assert any(t["name"] == "read" for t in data["tools"])
+    assert {t["name"] for t in data["tools"]} == {
+        "search",
+        "read",
+        "write",
+        "edit",
+        "review",
+        "delete",
+    }
 
     server = data["server"]
     assert server["name"] == "Flit Core MCP"
     assert server["version"]
-    assert server["capabilities"]["search_tools"] is True
+    assert server["capabilities"]["search_tools"] is False
     assert server["capabilities"]["max_batch_size"] == 50
     assert "full" in server["capabilities"]["return_modes"]
     assert server["base_url"] == "http://testserver/mcp"
 
     assert "notes" in data["groups"]
-    assert "list_notes" in data["groups"]["notes"]
-    assert "discovery" in data["groups"]
-    assert "search_tools" in data["groups"]["discovery"]
+    assert "search" in data["groups"]["notes"]
 
-    list_notes = next(t for t in data["tools"] if t["name"] == "list_notes")
-    assert list_notes["category"] == "notes"
-    assert "discovery" in list_notes["tags"]
-    assert list_notes["scopes"] == "read"
-    assert list_notes["short_description"]
-    assert list_notes["examples"]
-    assert list_notes["input_schema"]
-    assert "properties" in list_notes["input_schema"]
+    search = next(t for t in data["tools"] if t["name"] == "search")
+    assert search["category"] == "notes"
+    assert "discovery" in search["tags"]
+    assert search["scopes"] == "read"
+    assert search["short_description"]
+    assert search["examples"]
+    assert search["input_schema"]
+    assert "properties" in search["input_schema"]
 
     assert data["resources"]
     assert all(r.get("mime_type") == "application/json" for r in data["resources"])
@@ -460,7 +507,7 @@ async def test_mcp_catalog_summary_and_filters(test_client):
     tagged_data = tagged.json()
     assert tagged_data["tools"]
     assert all("graph" in t["tags"] for t in tagged_data["tools"])
-    assert any(t["name"] == "query_graph" for t in tagged_data["tools"])
+    assert any(t["name"] == "search" for t in tagged_data["tools"])
 
 
 @pytest.mark.asyncio
@@ -469,70 +516,53 @@ async def test_mcp_docs_endpoint(test_client):
     assert response.status_code == 200
     assert "text/markdown" in response.headers.get("content-type", "")
     assert "Flit MCP Integration Guide" in response.text
-    assert "search_tools" in response.text
+    assert "`search`" in response.text
 
 
 @pytest.mark.asyncio
-async def test_search_tools_ranks_and_respects_scope(
+async def test_mcp_resources_read_casts_uri_ids_to_int(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
-    from flit_mcp.tool_access import MCP_WRITE_TOOL_NAMES
+    from schemas.category import CategoryCreate
+    from service.category import create_category
 
-    user_data = sample_user_data.copy()
-    user_data["password_hash"] = get_password_hash(user_data.pop("password"))
-    user = await create_user(test_db_session, user_data)
+    user, token = await _mcp_rw_key(test_db_session, sample_user_data)
+    created = _parse_tool_result(
+        _tools_call(
+            test_client,
+            token,
+            "write",
+            {"title": "Resource read", "content": "body"},
+        )
+    )
+    note_id = created["id"]
+
+    note_data = _resources_read(test_client, token, f"flit://note/{note_id}")
+    note_text = note_data["result"]["contents"][0]["text"]
+    note_payload = json.loads(note_text)
+    assert note_payload["id"] == note_id
+    assert note_payload["title"] == "Resource read"
+
+    cat = await create_category(
+        test_db_session, CategoryCreate(name="MCP resource cat"), user.id
+    )
     await test_db_session.commit()
 
-    _, read_key = await create_mcp_api_key(
-        test_db_session,
-        user_id=user.id,
-        name="search-read",
-        scope="read",
-    )
-    _, write_key = await create_mcp_api_key(
-        test_db_session,
-        user_id=user.id,
-        name="search-write",
-        scope="read write",
-    )
-    await test_db_session.commit()
+    cat_data = _resources_read(test_client, token, f"flit://category/{cat.id}")
+    cat_text = cat_data["result"]["contents"][0]["text"]
+    cat_payload = json.loads(cat_text)
+    assert cat_payload["id"] == cat.id
+    assert cat_payload["name"] == "MCP resource cat"
 
-    write_data = _tools_call(
-        test_client,
-        write_key,
-        "search_tools",
-        {"query": "create note", "limit": 10},
-    )
-    assert "result" in write_data
-    write_hits = json.loads(write_data["result"]["content"][0]["text"])
-    assert isinstance(write_hits, list)
-    assert write_hits
-    assert write_hits[0]["name"] == "create_note"
-    assert write_hits[0]["category"] == "notes"
-    assert "input_schema" not in write_hits[0]
-    assert any(h["name"] in MCP_WRITE_TOOL_NAMES for h in write_hits)
 
-    read_data = _tools_call(
-        test_client,
-        read_key,
-        "search_tools",
-        {"query": "create note", "limit": 10},
-    )
-    assert "result" in read_data
-    read_hits = json.loads(read_data["result"]["content"][0]["text"])
-    assert all(h["name"] not in MCP_WRITE_TOOL_NAMES for h in read_hits)
-
-    graph_data = _tools_call(
-        test_client,
-        read_key,
-        "search_tools",
-        {"query": "graph relationships", "group": "relationships", "limit": 5},
-    )
-    assert "result" in graph_data
-    graph_hits = json.loads(graph_data["result"]["content"][0]["text"])
-    assert graph_hits
-    assert all(h["category"] == "relationships" for h in graph_hits)
-    assert any(h["name"] == "query_graph" for h in graph_hits)
+@pytest.mark.asyncio
+async def test_tools_list_is_six_note_verbs(
+    mcp_enabled, test_client, test_db_session, sample_user_data
+):
+    _, token = await _mcp_rw_key(test_db_session, sample_user_data)
+    data = _tools_list(test_client, token)
+    names = {t["name"] for t in data["result"]["tools"]}
+    assert names == {"search", "read", "write", "edit", "review", "delete"}
 
 
 @pytest.mark.asyncio
@@ -661,7 +691,7 @@ async def _mcp_rw_key(test_db_session, sample_user_data) -> tuple[Any, str]:
         test_db_session,
         user_id=user.id,
         name="phase1",
-        scope="read write",
+        scope="apply",
     )
     await test_db_session.commit()
     return user, plaintext
@@ -680,14 +710,14 @@ async def test_list_notes_return_mode_metadata(
     _tools_call(
         test_client,
         token,
-        "create_note",
+        "write",
         {"title": "Meta test", "content": "Secret long content for metadata mode"},
     )
     data = _tools_call(
         test_client,
         token,
-        "list_notes",
-        {"search": "Meta test", "return_mode": "metadata", "limit": 5},
+        "search",
+        {"query": "Meta test", "return_mode": "metadata", "limit": 5},
     )
     notes = _parse_tool_result(data)
     assert len(notes) >= 1
@@ -705,20 +735,20 @@ async def test_list_notes_pinned_only(
     _tools_call(
         test_client,
         token,
-        "create_note",
+        "write",
         {"title": "Pinned note", "content": "Pinned body", "pinned": True},
     )
     _tools_call(
         test_client,
         token,
-        "create_note",
+        "write",
         {"title": "Unpinned note", "content": "Unpinned body", "pinned": False},
     )
     data = _tools_call(
         test_client,
         token,
-        "list_notes",
-        {"pinned_only": True, "limit": 100},
+        "search",
+        {"pinned_only": True, "limit": 100, "return_mode": "full"},
     )
     notes = _parse_tool_result(data)
     titles = {n["title"] for n in notes}
@@ -728,7 +758,7 @@ async def test_list_notes_pinned_only(
 
 
 @pytest.mark.asyncio
-async def test_append_to_note(
+async def test_edit_insert_after_then_review_accept(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     _, token = await _mcp_rw_key(test_db_session, sample_user_data)
@@ -736,20 +766,37 @@ async def test_append_to_note(
         _tools_call(
             test_client,
             token,
-            "create_note",
+            "write",
             {"title": "Log", "content": "Line one"},
         )
     )
-    updated = _parse_tool_result(
+    proposed = _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "append_to_note",
-            {"note_id": created["id"], "content": "Line two"},
+            "edit",
+            {
+                "note_id": created["id"],
+                "op": "insert_after",
+                "after_line": 0,
+                "expected": "Line one",
+                "new_text": "Line two",
+            },
         )
     )
-    assert updated["content"] == "Line one\n\nLine two"
-    assert updated["version"] == created["version"] + 1
+    assert proposed["pending_count"] == 1
+    assert proposed["version"] == created["version"] + 1
+    accepted = _parse_tool_result(
+        _tools_call(
+            test_client,
+            token,
+            "review",
+            {"note_id": created["id"], "action": "accept"},
+        )
+    )
+    assert accepted["markdown"] == "Line one\nLine two"
+    assert accepted["pending_count"] == 0
+    assert accepted["version"] == proposed["version"] + 1
 
 
 @pytest.mark.asyncio
@@ -761,7 +808,7 @@ async def test_get_notes_batch_with_missing_ids(
         _tools_call(
             test_client,
             token,
-            "create_note",
+            "write",
             {"title": "Note A", "content": "A"},
         )
     )
@@ -769,21 +816,27 @@ async def test_get_notes_batch_with_missing_ids(
         _tools_call(
             test_client,
             token,
-            "create_note",
+            "write",
             {"title": "Note B", "content": "B"},
         )
     )
-    result = _parse_tool_result(
+    read_a = _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "get_notes",
-            {"note_ids": [a["id"], b["id"], 999999], "return_mode": "metadata"},
+            "read",
+            {"note_id": a["id"], "return_mode": "metadata"},
         )
     )
-    assert len(result["found"]) == 2
-    assert 999999 in result["missing_ids"]
-    assert all("content" not in n for n in result["found"])
+    missing = _tools_call(test_client, token, "read", {"note_id": 999999})
+    assert read_a["id"] == a["id"]
+    assert b["id"] != a["id"]
+    assert "content" not in read_a
+    assert "markdown" not in read_a
+    if "error" in missing:
+        assert "search" in missing["error"]["message"]
+    else:
+        assert missing["result"].get("isError") is True
 
 
 @pytest.mark.asyncio
@@ -795,35 +848,30 @@ async def test_query_graph_traversal(
         _tools_call(
             test_client,
             token,
-            "create_note",
+            "write",
             {"title": "Root", "content": "Root content"},
         )
     )
-    child = _parse_tool_result(
+    _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "create_note",
-            {"title": "Child", "content": "Child content"},
+            "write",
+            {
+                "title": "Child",
+                "content": "Child content",
+                "related_to": [root["id"]],
+                "relationship_type": "REFERENCES",
+            },
         )
-    )
-    _tools_call(
-        test_client,
-        token,
-        "create_relationship",
-        {
-            "note_a_id": root["id"],
-            "note_b_id": child["id"],
-            "type": "REFERENCES",
-        },
     )
     graph = _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "query_graph",
+            "search",
             {
-                "starting_id": root["id"],
+                "linked_to": root["id"],
                 "relation_type": "REFERENCES",
                 "max_depth": 2,
             },
@@ -849,35 +897,30 @@ async def test_query_graph_tree_format(
         _tools_call(
             test_client,
             token,
-            "create_note",
+            "write",
             {"title": "Root", "content": "Root content"},
         )
     )
-    child = _parse_tool_result(
+    _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "create_note",
-            {"title": "Child", "content": "Child content"},
+            "write",
+            {
+                "title": "Child",
+                "content": "Child content",
+                "related_to": [root["id"]],
+                "relationship_type": "REFERENCES",
+            },
         )
-    )
-    _tools_call(
-        test_client,
-        token,
-        "create_relationship",
-        {
-            "note_a_id": root["id"],
-            "note_b_id": child["id"],
-            "type": "REFERENCES",
-        },
     )
     graph = _parse_tool_result(
         _tools_call(
             test_client,
             token,
-            "query_graph",
+            "search",
             {
-                "starting_id": root["id"],
+                "linked_to": root["id"],
                 "return_format": "tree",
                 "max_depth": 2,
             },
@@ -902,19 +945,19 @@ async def test_get_note_not_found_actionable_message(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     _, token = await _mcp_rw_key(test_db_session, sample_user_data)
-    data = _tools_call(test_client, token, "get_note", {"note_id": 424242})
+    data = _tools_call(test_client, token, "read", {"note_id": 424242})
     if "error" in data:
-        assert "list_notes" in data["error"]["message"]
+        assert "search" in data["error"]["message"]
     else:
         assert data["result"].get("isError") is True
-        assert "list_notes" in data["result"]["content"][0]["text"]
+        assert "search" in data["result"]["content"][0]["text"]
 
 
 @pytest.mark.asyncio
-async def test_read_scope_hides_append_to_note(
+async def test_read_scope_hides_edit_from_list(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
-    from flit_mcp.tool_access import MCP_WRITE_TOOL_NAMES
+    from flit_mcp.tool_access import MCP_PROPOSE_TOOL_NAMES
 
     user_data = sample_user_data.copy()
     user_data["password_hash"] = get_password_hash(user_data.pop("password"))
@@ -923,13 +966,13 @@ async def test_read_scope_hides_append_to_note(
     _, plaintext = await create_mcp_api_key(
         test_db_session,
         user_id=user.id,
-        name="read-only-append",
+        name="read-only-edit",
         scope="read",
     )
     await test_db_session.commit()
 
     data = _tools_list(test_client, plaintext)
     names = {t["name"] for t in data["result"]["tools"]}
-    assert "append_to_note" not in names
-    assert "append_to_note" in MCP_WRITE_TOOL_NAMES
+    assert "edit" not in names
+    assert "edit" in MCP_PROPOSE_TOOL_NAMES
 

@@ -10,6 +10,7 @@ from .feedback_response import FeedbackResponse
 from .newsletter_campaign import NewsletterCampaign, NewsletterStatus
 from .note import Note
 from .note_category import NoteCategory
+from .note_line_edit import NoteLineEdit
 from .notesearch import NoteSearch
 from .oauth_access_token import OAuthAccessToken
 from .oauth_refresh_token import OAuthRefreshToken

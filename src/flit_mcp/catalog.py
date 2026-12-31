@@ -92,10 +92,10 @@ def build_mcp_catalog_response(
         version=MCP_SERVER_VERSION,
         description=MCP_SERVER_DESCRIPTION,
         base_url=_catalog_base_url(),
-        auth="API key (flit_mcp_…) or OAuth2 with read and read write scopes",
+        auth="API key (flit_mcp_…) or OAuth2 with read, propose, and apply scopes",
         capabilities=McpServerCapabilities(
             progressive_discovery=True,
-            search_tools=True,
+            search_tools=False,
             max_batch_size=MCP_MAX_BATCH_NOTE_IDS,
             return_modes=list(MCP_RETURN_MODES),
             rate_limit=settings.MCP_RATE_LIMIT,
@@ -129,8 +129,7 @@ async def mcp_catalog(
     group: str | None = Query(
         None,
         description=(
-            "Filter tools by category: discovery, notes, categories, "
-            "relationships, note_categories, user."
+            "Filter tools by category: notes."
         ),
     ),
     tag: str | None = Query(

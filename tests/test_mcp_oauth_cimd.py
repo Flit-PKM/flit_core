@@ -13,7 +13,12 @@ from config import settings
 from flit_mcp.oauth.cimd import is_cimd_client_id, resolve_cimd_client
 from flit_mcp.oauth.clients import McpOAuthClient
 from main import app
-from service.mcp_oauth import canonical_mcp_resource, validate_mcp_access_token
+from service.mcp_oauth import (
+    canonical_mcp_resource,
+    loopback_redirect_uri_matches,
+    redirect_uri_allowed,
+    validate_mcp_access_token,
+)
 
 
 @pytest.fixture
@@ -56,6 +61,33 @@ def mcp_oauth_env(monkeypatch, test_db_session):
     register_mcp(app)
     if spa_mount is not None:
         app.router.routes.append(spa_mount)
+
+
+def test_loopback_redirect_uri_matches_ephemeral_port():
+    registered = "http://127.0.0.1/callback"
+    assert loopback_redirect_uri_matches("http://127.0.0.1:41701/callback", registered)
+    assert loopback_redirect_uri_matches("http://127.0.0.1/callback", registered)
+    assert not loopback_redirect_uri_matches(
+        "http://127.0.0.1:41701/mcp/oauth/callback", registered
+    )
+    assert not loopback_redirect_uri_matches(
+        "http://localhost:41701/callback", registered
+    )
+
+
+def test_redirect_uri_allowed_opencode_style_cimd_client():
+    client = McpOAuthClient(
+        client_id="https://opencode.ai/oauth/opencode/client.json",
+        name="opencode",
+        redirect_uris=[
+            "http://127.0.0.1/callback",
+            "http://localhost/callback",
+            "http://127.0.0.1/mcp/oauth/callback",
+        ],
+        exact_redirect_match=True,
+    )
+    assert redirect_uri_allowed("http://127.0.0.1:41701/callback", client)
+    assert not redirect_uri_allowed("http://127.0.0.1:41701/other", client)
 
 
 def test_is_cimd_client_id():

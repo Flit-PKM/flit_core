@@ -49,6 +49,11 @@ class ConnectExchangeRequest(BaseModel):
         description="App version (e.g. 1.2.0)",
         examples=["1.2.0", "2.0.1"],
     )
+    scope: str = Field(
+        ...,
+        description='Access tier: "read" (pull/compare + list proposals) or "apply" (+ sync push, accept/reject proposals). Proposals are created via MCP only.',
+        examples=["apply", "read"],
+    )
 
 
 class ConnectExchangeResponse(BaseModel):
@@ -58,3 +63,8 @@ class ConnectExchangeResponse(BaseModel):
     token_type: str = Field(default="Bearer", description="Token type")
     expires_in: int = Field(..., description="Access token TTL in seconds")
     refresh_token: str = Field(..., description="Token to obtain new access tokens")
+    scope: str = Field(
+        ...,
+        description="Granted tier: read, propose, or apply",
+        examples=["apply"],
+    )

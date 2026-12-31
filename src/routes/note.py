@@ -6,15 +6,29 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth.dependencies import get_current_active_user
+from auth.dependencies import (
+    ApiBearerContext,
+    bearer_allows_tier,
+    get_api_bearer_context,
+    get_current_active_user,
+    require_line_edits_read,
+)
+from flit_mcp.scopes import APPLY_SCOPE, READ_SCOPE
 from openapi_responses import owned_resource
 from database.session import get_async_session
-from exceptions import NotFoundError
+from exceptions import NotFoundError, ValidationError
 from logging_config import get_logger
 from models.connected_app import ConnectedApp
 from models.user import User
 from schemas.category import CategoryRead
 from schemas.note import NoteCreate, NoteCreateRequest, NoteDetailRead, NoteRead, NoteUpdate
+from schemas.note_line_edit import (
+    NoteLineEditRead,
+    NoteLineEditReview,
+    NoteLineEditReviewListResponse,
+    NoteLineEditReviewResponse,
+    NoteLineEditReviewResultResponse,
+)
 from schemas.relationship import RelationshipRead
 from service.note import (
     create_note,
@@ -22,6 +36,14 @@ from service.note import (
     get_note,
     get_notes_by_user,
     update_note,
+)
+from service.note_line_edit import (
+    accept_line_edits,
+    drop_stale_line_edits,
+    edit_to_read,
+    list_line_edits,
+    pending_count,
+    reject_line_edits,
 )
 from service.note_category import list_categories_for_note
 from service.relationship import (
@@ -108,10 +130,13 @@ async def get_note_by_id(
     )
     relationships = [RelationshipRead.model_validate(r) for r in filtered_rels]
 
+    edits = await list_line_edits(db, note_id, current_user.id)
     note_detail = NoteDetailRead(
         **NoteRead.model_validate(note).model_dump(),
         categories=categories,
         relationships=relationships,
+        pending_count=len(edits),
+        line_edits=[edit_to_read(e) for e in edits],
     )
     logger.info(
         f"User {current_user.id} fetched note {note_id} "
@@ -181,6 +206,9 @@ async def update_note_endpoint(
         )
     
     updated_note = await update_note(db, note_id, note_data)
+    payload = note_data.model_dump(exclude_unset=True)
+    if "title" in payload or "content" in payload:
+        await drop_stale_line_edits(db, updated_note)
     logger.info(f"User {current_user.id} updated note {note_id}")
     return updated_note
 
@@ -205,3 +233,108 @@ async def delete_note_endpoint(
         )
     logger.info(f"User {current_user.id} deleted note {note_id}")
     return None
+
+
+async def _owned_note_or_http(
+    db: AsyncSession, note_id: int, user_id: int
+):
+    note = await get_note(db, note_id)
+    if not note:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Note not found",
+        )
+    if note.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to access this note",
+        )
+    return note
+
+
+@router.get(
+    "/{note_id}/edits",
+    response_model=list[NoteLineEditRead],
+    responses=owned_resource(not_found="Note not found"),
+)
+async def list_note_edits(
+    note_id: int,
+    bearer: ApiBearerContext = Depends(require_line_edits_read),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """List pending line-edit proposals for a note."""
+    await _owned_note_or_http(db, note_id, bearer.user_id)
+    edits = await list_line_edits(db, note_id, bearer.user_id)
+    return [edit_to_read(e) for e in edits]
+
+
+@router.post(
+    "/{note_id}/edits/review",
+    response_model=NoteLineEditReviewResponse,
+    responses=owned_resource(not_found="Note not found"),
+)
+async def review_note_edits(
+    note_id: int,
+    body: NoteLineEditReview,
+    bearer: ApiBearerContext = Depends(get_api_bearer_context),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Accept or reject pending line edits from MCP agents.
+
+    List pending edits with GET /notes/{note_id}/edits. action=list mirrors that payload
+  for MCP parity; web and sync clients should not use it."""
+    if body.action == "list":
+        if not bearer_allows_tier(bearer, READ_SCOPE):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="read scope required",
+            )
+    elif body.action in ("accept", "reject"):
+        if not bearer_allows_tier(bearer, APPLY_SCOPE):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="apply scope required",
+            )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="action must be list, accept, or reject",
+        )
+
+    await _owned_note_or_http(db, note_id, bearer.user_id)
+    try:
+        if body.action == "list":
+            edits = await list_line_edits(db, note_id, bearer.user_id)
+            return NoteLineEditReviewListResponse(
+                pending_count=len(edits),
+                line_edits=[edit_to_read(e) for e in edits],
+            )
+        if body.action == "accept":
+            note = await accept_line_edits(
+                db,
+                note_id,
+                bearer.user_id,
+                slot_kind=body.slot_kind,
+                anchor=body.anchor,
+            )
+        else:
+            note = await reject_line_edits(
+                db,
+                note_id,
+                bearer.user_id,
+                slot_kind=body.slot_kind,
+                anchor=body.anchor,
+            )
+    except ValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.detail)
+    remaining_edits = await list_line_edits(db, note_id, bearer.user_id)
+    return NoteLineEditReviewResultResponse(
+        id=note.id,
+        version=note.version,
+        title=note.title,
+        content=note.content,
+        pending_count=len(remaining_edits),
+        line_edits=[edit_to_read(e) for e in remaining_edits],
+    )

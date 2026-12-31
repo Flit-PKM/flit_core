@@ -215,8 +215,9 @@ async def test_browser_connect_and_token_exchange(
         assert login_resp.status_code == 200
         assert "Authorize access" in login_resp.text
         assert 'name="scope"' in login_resp.text
-        assert "Read only" in login_resp.text
-        assert "Read and write" in login_resp.text
+        assert "Propose" in login_resp.text
+        assert "Apply" in login_resp.text
+        assert "Search and read" in login_resp.text
 
         consent_resp = test_client.post(
             "/mcp/oauth/consent",
@@ -314,7 +315,7 @@ async def test_consent_scope_upgrade_to_read_write(
         )
         consent_resp = test_client.post(
             "/mcp/oauth/consent",
-            data={"state": state, "action": "allow", "scope": "read write"},
+            data={"state": state, "action": "allow", "scope": "apply"},
             follow_redirects=False,
         )
         assert consent_resp.status_code == 302
@@ -333,7 +334,7 @@ async def test_consent_scope_upgrade_to_read_write(
             },
         )
         assert token_resp.status_code == 200
-        assert token_resp.json().get("scope") == "read write"
+        assert token_resp.json().get("scope") == "apply"
     finally:
         monkeypatch_billing.undo()
 
@@ -384,7 +385,7 @@ async def test_consent_scope_downgrade_to_read(
                 "code_challenge": challenge,
                 "code_challenge_method": "S256",
                 "resource": "http://testserver/mcp",
-                "scope": "read write",
+                "scope": "apply",
             },
         )
         test_client.post(

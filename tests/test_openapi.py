@@ -49,6 +49,27 @@ def test_note_get_documents_404():
     assert "Note not found" in responses["404"]["description"]
 
 
+def test_note_edits_review_response_schemas_in_openapi():
+    schema = _fresh_schema()
+    components = schema.get("components", {}).get("schemas", {})
+    assert "NoteLineEditReviewListResponse" in components
+    assert "NoteLineEditReviewResultResponse" in components
+    review = schema["paths"]["/api/notes/{note_id}/edits/review"]["post"]
+    ok = review.get("responses", {}).get("200", {})
+    body_schema = (
+        ok.get("content", {})
+        .get("application/json", {})
+        .get("schema", {})
+    )
+    # Union → anyOf or oneOf in OpenAPI 3.1
+    combined = body_schema.get("anyOf") or body_schema.get("oneOf") or []
+    refs = {item.get("$ref", "") for item in combined}
+    assert any("NoteLineEditReviewListResponse" in r for r in refs)
+    assert any("NoteLineEditReviewResultResponse" in r for r in refs)
+    result_props = components["NoteLineEditReviewResultResponse"].get("properties", {})
+    assert "line_edits" in result_props
+
+
 def test_register_is_public():
     schema = _fresh_schema()
     op = schema["paths"]["/api/auth/register"]["post"]

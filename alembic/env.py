@@ -47,6 +47,7 @@ from models import (  # noqa: F401
     NewsletterCampaign,
     Note,
     NoteCategory,
+    NoteLineEdit,
     NoteSearch,
     OAuthAccessToken,
     OAuthRefreshToken,
