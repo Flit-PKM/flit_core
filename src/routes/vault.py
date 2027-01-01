@@ -42,6 +42,7 @@ from service.vault_files import (
     rename_vault,
     set_color,
     set_pinned,
+    tags_for_files,
 )
 from service.vault_index import file_links
 from service.vault_import import import_markdown_export_zip
@@ -57,8 +58,8 @@ from service.vault_suggestions import (
 router = APIRouter(prefix="/v1", tags=["vaults"])
 
 
-def _file_read(row) -> VaultFileRead:
-    return VaultFileRead(
+def _file_list_item(row, tags: list[str]) -> VaultFileListItem:
+    return VaultFileListItem(
         id=row.id,
         vault_id=row.vault_id,
         path=row.path,
@@ -67,8 +68,15 @@ def _file_read(row) -> VaultFileRead:
         byte_size=row.byte_size,
         pinned=row.pinned,
         color=row.color,
-        content=decode_note_bytes(row.raw_bytes),
+        updated_at=row.updated_at,
+        tags=tags,
     )
+
+
+async def _file_read(db: AsyncSession, row) -> VaultFileRead:
+    tags = (await tags_for_files(db, [row.id]))[row.id]
+    item = _file_list_item(row, tags)
+    return VaultFileRead(**item.model_dump(), content=decode_note_bytes(row.raw_bytes))
 
 
 def _link_read(link) -> VaultLinkRead:
@@ -151,7 +159,7 @@ async def files_create(
     vault = await resolve_vault_ref(db, current_user.id, vault_id)
     raw = await request.body()
     row = await put_file(db, vault.id, path, raw, file_id=file_id)
-    return _file_read(row)
+    return await _file_read(db, row)
 
 
 @router.post("/vaults/{vault_id}/import", response_model=VaultImportResult)
@@ -178,7 +186,8 @@ async def files_list(
     rows = await list_owned_files(
         db, current_user.id, vault_id=vault_id, tag=tag, pinned=pinned
     )
-    return [VaultFileListItem.model_validate(row) for row in rows]
+    tags = await tags_for_files(db, [row.id for row in rows])
+    return [_file_list_item(row, tags[row.id]) for row in rows]
 
 
 @router.get("/files/{file_id}", response_model=VaultFileRead)
@@ -187,7 +196,7 @@ async def files_read(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    return _file_read(await get_owned_file(db, file_id, current_user.id))
+    return await _file_read(db, await get_owned_file(db, file_id, current_user.id))
 
 
 @router.put("/files/{file_id}", response_model=VaultFileRead)
@@ -208,7 +217,7 @@ async def files_write(
         file_id=file_id,
         base_sha256=base_sha256,
     )
-    return _file_read(row)
+    return await _file_read(db, row)
 
 
 @router.patch("/files/{file_id}", response_model=VaultFileRead)
@@ -228,7 +237,7 @@ async def files_patch(
         row = await set_pinned(db, file_id, current_user.id, data["pinned"])
     if "color" in data:
         row = await set_color(db, file_id, current_user.id, data["color"])
-    return _file_read(row)
+    return await _file_read(db, row)
 
 
 @router.delete("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -256,7 +265,7 @@ async def files_append(
     row = await get_owned_file(db, file_id, current_user.id)
     raw = await request.body()
     created = await append_note(db, row.vault_id, file_id, path, raw or None)
-    return _file_read(created)
+    return await _file_read(db, created)
 
 
 @router.get("/files/{file_id}/links", response_model=VaultLinksRead)

@@ -176,8 +176,30 @@ async def list_owned_files(
         stmt = stmt.join(NoteTag, NoteTag.file_id == VaultFile.id).where(
             or_(NoteTag.tag_lower == needle, NoteTag.tag_lower.startswith(needle + "/"))
         )
-    result = await session.execute(stmt.order_by(VaultFile.path, VaultFile.id).distinct())
+    result = await session.execute(
+        stmt.order_by(VaultFile.pinned.desc(), VaultFile.updated_at.desc(), VaultFile.id).distinct()
+    )
     return list(result.scalars().all())
+
+
+async def tags_for_files(session: AsyncSession, file_ids: list[str]) -> dict[str, list[str]]:
+    tags = {file_id: [] for file_id in file_ids}
+    if not file_ids:
+        return tags
+    seen = {file_id: set() for file_id in file_ids}
+    rows = (
+        await session.execute(
+            select(NoteTag.file_id, NoteTag.tag, NoteTag.tag_lower)
+            .where(NoteTag.file_id.in_(file_ids))
+            .order_by(NoteTag.tag)
+        )
+    ).all()
+    for file_id, tag, tag_lower in rows:
+        if tag_lower in seen[file_id]:
+            continue
+        seen[file_id].add(tag_lower)
+        tags[file_id].append(tag)
+    return tags
 
 
 async def get_file_by_path(session: AsyncSession, vault_id: str, path: str) -> VaultFile:

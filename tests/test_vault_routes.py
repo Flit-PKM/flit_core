@@ -106,6 +106,8 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert listed.json()[0]["vault_id"] == vault_id
     assert listed.json()[0]["pinned"] is False
     assert listed.json()[0]["color"] is None
+    assert listed.json()[0]["tags"] == []
+    assert listed.json()[0]["updated_at"]
 
     by_id = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok))
     assert by_id.json()["content"].endswith("Hello searchme\n")
@@ -355,3 +357,33 @@ async def test_color_and_tag_manager(test_client, test_db_session: AsyncSession)
     body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()["content"]
     assert "work/flit" not in body
     assert "Body stays" in body
+
+
+@pytest.mark.asyncio
+async def test_file_list_tags_and_pinned_recent_order(
+    test_client, test_db_session: AsyncSession
+):
+    owner = await _user(test_db_session, "order@example.com", "orderer")
+    tok = _login(test_client, owner.email, "testpassword123")
+    older = test_client.post(
+        "/api/v1/files",
+        params={"path": "Older.md"},
+        content=b"---\ntags: [inbox]\n---\nolder\n",
+        headers=_auth(tok),
+    ).json()
+    newer = test_client.post(
+        "/api/v1/files",
+        params={"path": "Newer.md"},
+        content=b"---\ntags: [work]\n---\nnewer #work\n",
+        headers=_auth(tok),
+    ).json()
+    pinned = test_client.patch(
+        f"/api/v1/files/{older['id']}", json={"pinned": True}, headers=_auth(tok)
+    ).json()
+    listed = test_client.get("/api/v1/files", headers=_auth(tok)).json()
+    assert [row["id"] for row in listed] == [older["id"], newer["id"]]
+    assert listed[0]["pinned"] is True
+    assert listed[0]["tags"] == ["inbox"]
+    assert listed[1]["tags"] == ["work"]
+    assert pinned["tags"] == ["inbox"]
+    assert pinned["updated_at"]

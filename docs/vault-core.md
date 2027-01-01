@@ -37,7 +37,7 @@ All routes require a login JWT. A user only sees their own vaults.
 | GET/POST | `/api/v1/vaults` | List / create |
 | PATCH/DELETE | `/api/v1/vaults/{vault_id}` | Rename / delete vault |
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
-| GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true` |
+| GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true`. Ordered pinned first, then most recently updated. Items include `updated_at` and `tags` |
 | POST | `/api/v1/files?path=` | Create from raw Markdown; optional `vault_id` and `file_id` |
 | GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}`, `{pinned}`, and/or `{color}`, delete |
 | POST | `/api/v1/files/{file_id}/append?path=` | Create a note that follows this one |

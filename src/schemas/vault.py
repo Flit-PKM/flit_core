@@ -31,6 +31,8 @@ class VaultFileListItem(BaseModel):
     byte_size: int
     pinned: bool
     color: int | None
+    updated_at: datetime
+    tags: list[str]
 
     model_config = {"from_attributes": True}
 
