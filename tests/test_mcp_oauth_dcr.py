@@ -217,7 +217,7 @@ async def test_browser_connect_and_token_exchange(
         assert 'name="scope"' in login_resp.text
         assert "Propose" in login_resp.text
         assert "Apply" in login_resp.text
-        assert "Search and read" in login_resp.text
+        assert "Search, read, links" in login_resp.text
 
         consent_resp = test_client.post(
             "/mcp/oauth/consent",

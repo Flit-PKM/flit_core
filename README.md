@@ -1,6 +1,6 @@
 # Flit Core
 
-Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with PostgreSQL, JWT auth, OAuth-style app connections, notes, categories, and sync.
+Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with PostgreSQL, JWT auth, OAuth-style app connections, and Markdown vaults.
 
 ## Requirements
 
@@ -106,13 +106,9 @@ flit_core/
 | User | `/user`, `/users` | Profile (`/user`); superuser user admin (`/users`) |
 | Connect | `/connect` | Request code, exchange for OAuth-style tokens (app connection) |
 | OAuth | `/oauth` | Token refresh, revoke |
-| Connected apps | `/connected-apps` | List/revoke sync devices (Flit, Still — not MCP agents) |
+| Connected apps | `/connected-apps` | List/revoke connected apps (Flit, Still — not MCP agents) |
 | Apps | `/apps` | Allowed app list (e.g. Flit, Still) |
-| Sync | `/sync` | Sync-related endpoints |
-| Notes | `/notes` | Notes CRUD |
-| Note categories | `/note-categories` | Note category links |
-| Categories | `/categories` | Categories CRUD |
-| Relationships | `/relationships` | Relationship CRUD |
+| Vaults | `/v1/vaults` | Owner-scoped Markdown vaults, files, links, search, export-ZIP import |
 | Subscriptions | `/subscriptions` | Subscribe/unsubscribe (Cloudflare Turnstile) |
 | Feedback | `/feedback` | Public feedback (Turnstile); admin list/reply |
 | MCP | `/mcp` | MCP server for agents (JSON-RPC tools + `flit://` resources; separate from `/api`) |
@@ -139,7 +135,7 @@ The OAuth login/consent pages use self-contained HTML/CSS under `src/flit_mcp/oa
 
 Read-only tokens (`scope=read`) only expose read tools in MCP `tools/list`; write tools remain blocked on `tools/call` as well.
 
-**Entitlement (billing):** When Dodo billing is configured, **sync** (`/api/sync/*`) and **MCP usage** (`POST /mcp` with a valid API key or OAuth token) require an active plan subscription or a non-expired access-code grant. App pairing (`POST /api/connect/exchange`), MCP OAuth connect/token issuance, and creating MCP API keys (`POST /mcp/api-keys`) are allowed without entitlement; unentitled users are blocked when they actually sync or call MCP tools.
+**Entitlement (billing):** When Dodo billing is configured, **MCP usage** (`POST /mcp` with a valid API key or OAuth token) requires an active plan subscription or a non-expired access-code grant. App pairing (`POST /api/connect/exchange`), MCP OAuth connect/token issuance, and creating MCP API keys (`POST /mcp/api-keys`) are allowed without entitlement; unentitled users are blocked when they call MCP tools.
 
 If a connector shows a **blank popup** and “authenticated” without a Flit login screen, check server logs: you should see `GET /mcp/oauth/authorize`. If you only see `GET /mcp` with **200** and HTML, the request was hitting the SPA before `legacy_sse` was enabled on the MCP router. After a correct connect, `POST /mcp` with a valid token should return tools via `tools/list`; an empty tool list means MCP Bearer auth never succeeded.
 
@@ -238,8 +234,7 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 ## Scripts
 
 - **scripts/grant_superuser.py** – Grant superuser to an existing user by email or id (`DATABASE_URL` only). See [docs/superuser.md](docs/superuser.md).
-- **scripts/purge_soft_deleted.py** – Purge soft-deleted rows older than `PURGE_SOFT_DELETED_AFTER_WEEKS` (run as needed or via cron).
-- **scripts/repair_stale_relationships.py** – Repair stale relationship rows (maintenance).
+- **scripts/import_vault_export.py** – Import an old markdown-export ZIP into a vault. See [docs/vault-core.md](docs/vault-core.md).
 
 ## License
 

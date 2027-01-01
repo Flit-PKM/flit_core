@@ -1,0 +1,207 @@
+"""Vault HTTP API: CRUD, files, links, search, import, ownership."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pytest
+from fastapi import status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from auth.password import get_password_hash
+from service.user import create_user
+
+
+def _login(test_client, email: str, password: str) -> str:
+    r = test_client.post("/api/auth/login-json", json={"email": email, "password": password})
+    assert r.status_code == status.HTTP_200_OK
+    return r.json()["access_token"]
+
+
+async def _user(session: AsyncSession, email: str, username: str):
+    user = await create_user(
+        session,
+        {
+            "username": username,
+            "email": email,
+            "password_hash": get_password_hash("testpassword123"),
+            "is_active": True,
+            "is_verified": True,
+        },
+    )
+    await session.commit()
+    return user
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.asyncio
+async def test_vault_crud_and_ownership(test_client, test_db_session: AsyncSession):
+    owner = await _user(test_db_session, "owner@example.com", "owner")
+    other = await _user(test_db_session, "other@example.com", "other")
+    owner_tok = _login(test_client, owner.email, "testpassword123")
+    other_tok = _login(test_client, other.email, "testpassword123")
+
+    created = test_client.post(
+        "/api/v1/vaults", json={"name": "Main"}, headers=_auth(owner_tok)
+    )
+    assert created.status_code == 201
+    vault_id = created.json()["id"]
+
+    listed = test_client.get("/api/v1/vaults", headers=_auth(owner_tok))
+    assert listed.status_code == 200
+    assert [v["id"] for v in listed.json()] == [vault_id]
+
+    renamed = test_client.patch(
+        f"/api/v1/vaults/{vault_id}",
+        json={"name": "Work"},
+        headers=_auth(owner_tok),
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Work"
+
+    stolen = test_client.get("/api/v1/vaults", headers=_auth(other_tok))
+    assert stolen.json() == []
+    forbidden = test_client.patch(
+        f"/api/v1/vaults/{vault_id}",
+        json={"name": "Nope"},
+        headers=_auth(other_tok),
+    )
+    assert forbidden.status_code == 404
+
+    deleted = test_client.delete(f"/api/v1/vaults/{vault_id}", headers=_auth(owner_tok))
+    assert deleted.status_code == 204
+    assert test_client.get("/api/v1/vaults", headers=_auth(owner_tok)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_file_write_read_concurrency_rename_delete_append(
+    test_client, test_db_session: AsyncSession
+):
+    owner = await _user(test_db_session, "files@example.com", "files")
+    other = await _user(test_db_session, "spy@example.com", "spy")
+    tok = _login(test_client, owner.email, "testpassword123")
+    spy = _login(test_client, other.email, "testpassword123")
+    vault_id = test_client.post(
+        "/api/v1/vaults", json={"name": "Main"}, headers=_auth(tok)
+    ).json()["id"]
+
+    created = test_client.post(
+        f"/api/v1/vaults/{vault_id}/files",
+        params={"path": "Alpha.md"},
+        content=b"---\ntitle: Alpha\n---\nHello searchme\n",
+        headers={**_auth(tok), "Content-Type": "text/markdown"},
+    )
+    assert created.status_code == 201
+    file_id = created.json()["id"]
+    sha = created.json()["content_sha256"]
+
+    listed = test_client.get(f"/api/v1/vaults/{vault_id}/files", headers=_auth(tok))
+    assert listed.status_code == 200
+    assert listed.json()[0]["path"] == "Alpha.md"
+    assert listed.json()[0]["id"] == file_id
+
+    by_id = test_client.get(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
+    )
+    assert by_id.json()["content"].endswith("Hello searchme\n")
+    by_path = test_client.get(
+        f"/api/v1/vaults/{vault_id}/files",
+        params={"path": "Alpha.md"},
+        headers=_auth(tok),
+    )
+    assert by_path.json()["id"] == file_id
+
+    mismatch = test_client.put(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        params={"base_sha256": "0" * 64},
+        content=b"changed\n",
+        headers=_auth(tok),
+    )
+    assert mismatch.status_code == 409
+
+    updated = test_client.put(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        params={"base_sha256": sha},
+        content=b"---\ntitle: Alpha\n---\nHello searchme again\n",
+        headers=_auth(tok),
+    )
+    assert updated.status_code == 200
+
+    renamed = test_client.patch(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        json={"path": "Notes/Alpha.md"},
+        headers=_auth(tok),
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["path"] == "Notes/Alpha.md"
+
+    appended = test_client.post(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}/append",
+        params={"path": "Beta.md"},
+        content=b"Second\n",
+        headers=_auth(tok),
+    )
+    assert appended.status_code == 201
+    assert "follows:" in appended.json()["content"]
+    beta_id = appended.json()["id"]
+
+    links = test_client.get(
+        f"/api/v1/vaults/{vault_id}/links/{file_id}", headers=_auth(tok)
+    )
+    assert links.status_code == 200
+    inverses = links.json()["inverse_relationships"]
+    assert any(item["rel_type"] == "followed_by" and item["target_file_id"] == beta_id for item in inverses)
+
+    search = test_client.get(
+        f"/api/v1/vaults/{vault_id}/search",
+        params={"q": "searchme"},
+        headers=_auth(tok),
+    )
+    assert search.status_code == 200
+    assert any(hit["file_id"] == file_id for hit in search.json())
+
+    spy_read = test_client.get(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(spy)
+    )
+    assert spy_read.status_code == 404
+
+    deleted = test_client.delete(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
+    )
+    assert deleted.status_code == 204
+    gone = test_client.get(
+        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
+    )
+    assert gone.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_import_zip_and_unauthenticated(test_client, test_db_session: AsyncSession):
+    owner = await _user(test_db_session, "import@example.com", "importer")
+    tok = _login(test_client, owner.email, "testpassword123")
+    vault_id = test_client.post(
+        "/api/v1/vaults", json={"name": "Imported"}, headers=_auth(tok)
+    ).json()["id"]
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "Alpha_1.md",
+            "---\ntitle: Alpha\ncategories:\n  - Work\nstatus: PUBLISHED\n---\nBody\n",
+        )
+    r = test_client.post(
+        f"/api/v1/vaults/{vault_id}/import",
+        files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+        headers=_auth(tok),
+    )
+    assert r.status_code == 200
+    assert r.json()["imported"] == 1
+    listed = test_client.get(f"/api/v1/vaults/{vault_id}/files", headers=_auth(tok))
+    assert listed.json()[0]["path"] == "Alpha.md"
+
+    anon = test_client.get("/api/v1/vaults")
+    assert anon.status_code == 401

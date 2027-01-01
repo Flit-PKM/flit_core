@@ -81,9 +81,7 @@ def scope_display_label(scope: str) -> str:
 def scope_display_description(scope: str) -> str:
     tier = scope_tier(scope)
     return {
-        READ_SCOPE: "Search and read notes; list pending edits (no mutations).",
-        PROPOSE_SCOPE: "Read plus propose line edits (pending until someone applies).",
-        APPLY_SCOPE: (
-            "Read, propose, create and delete notes, and accept or reject pending edits."
-        ),
+        READ_SCOPE: "Search, read, links, and list suggestions.",
+        PROPOSE_SCOPE: "Read plus suggest line edits.",
+        APPLY_SCOPE: "Read, propose, create notes, and accept or reject suggestions.",
     }[tier]

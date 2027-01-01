@@ -1,6 +1,6 @@
 # AGENTS.md — scripts
 
-CLI wrappers around services (purge, repair relationships, grant superuser).
+CLI wrappers around services (grant superuser, import vault export).
 
 ## Prefer / avoid
 
