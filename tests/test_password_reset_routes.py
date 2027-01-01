@@ -185,13 +185,13 @@ async def test_confirm_redirect_valid_redirects(
     await test_db_session.commit()
 
     token = create_password_reset_token(user.id)
-    with patch("routes.password_reset.public_base_url", return_value="https://core.flit-pkm.com"):
+    with patch("routes.password_reset.web_origin", return_value="https://flit-pkm.com"):
         response = test_client.get(
             f"/api/password-reset/{token}/confirm",
             follow_redirects=False,
         )
     assert response.status_code == status.HTTP_302_FOUND
-    assert "reset-password?token=" in response.headers["location"]
+    assert response.headers["location"].startswith("https://flit-pkm.com/reset-password?token=")
 
 
 @pytest.mark.asyncio
@@ -199,13 +199,13 @@ async def test_confirm_redirect_invalid_redirects_with_error(
     test_client,
 ):
     """GET /password-reset/{token}/confirm with invalid token redirects with error=expired."""
-    with patch("routes.password_reset.public_base_url", return_value="https://core.flit-pkm.com"):
+    with patch("routes.password_reset.web_origin", return_value="https://flit-pkm.com"):
         response = test_client.get(
             "/api/password-reset/invalid-token/confirm",
             follow_redirects=False,
         )
     assert response.status_code == status.HTTP_302_FOUND
-    assert "reset-password?error=expired" in response.headers["location"]
+    assert response.headers["location"] == "https://flit-pkm.com/reset-password?error=expired"
 
 
 @pytest.mark.asyncio

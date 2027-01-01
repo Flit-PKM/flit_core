@@ -44,7 +44,7 @@ from service.mcp_oauth import (
     set_pending_scopes,
     set_pending_user,
 )
-from public_url import public_base_url
+from public_url import public_base_url, web_origin
 from service.user import create_user, get_user_by_email, touch_last_login
 from auth.username_from_email import derive_username_from_email
 from schemas.mcp_oauth import (
@@ -117,7 +117,7 @@ def _html_for_pending(
             google_enabled=google_enabled
             if google_enabled is not None
             else _google_enabled(),
-            register_url=public_base_url(),
+            register_url=web_origin(),
         )
     resp = HTMLResponse(html)
     secure = public_base_url().lower().startswith("https://")

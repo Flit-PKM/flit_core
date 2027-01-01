@@ -23,8 +23,6 @@ from service.mcp_oauth import (
 
 @pytest.fixture
 def mcp_oauth_env(monkeypatch, test_db_session):
-    from starlette.routing import Mount
-
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
     monkeypatch.setattr(settings, "MCP_ENABLED", True)
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "http://testserver")
@@ -47,11 +45,6 @@ def mcp_oauth_env(monkeypatch, test_db_session):
     for mod in ("database.engine", "flit_mcp.db", "flit_mcp.router_setup"):
         monkeypatch.setattr(f"{mod}.AsyncSessionFactory", _test_session_factory)
 
-    spa_mount = None
-    for i, route in enumerate(list(app.router.routes)):
-        if isinstance(route, Mount) and route.path in ("", "/"):
-            spa_mount = app.router.routes.pop(i)
-            break
     import flit_mcp.setup as mcp_setup
 
     mcp_setup._mcp_registered = False
@@ -59,8 +52,6 @@ def mcp_oauth_env(monkeypatch, test_db_session):
     from flit_mcp.setup import register_mcp
 
     register_mcp(app)
-    if spa_mount is not None:
-        app.router.routes.append(spa_mount)
 
 
 def test_loopback_redirect_uri_matches_ephemeral_port():

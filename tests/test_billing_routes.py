@@ -180,6 +180,31 @@ async def test_checkout_success_passes_product_id_to_service(test_client):
 
 
 @pytest.mark.asyncio
+async def test_checkout_defaults_return_url_to_web_origin(test_client):
+    _override_checkout_auth()
+    try:
+        async def mock_create_checkout_session(
+            user_id: int,
+            product_id: str,
+            return_url=None,
+            customer_email=None,
+            customer_name=None,
+        ):
+            assert return_url == "https://flit-pkm.com"
+            return {"session_id": "sess_123", "checkout_url": "https://checkout.example.com/sess_123"}
+
+        with patch("routes.billing.create_checkout_session", side_effect=mock_create_checkout_session):
+            with patch("routes.billing.is_plans_configured", return_value=True):
+                response = test_client.post(
+                    "/api/billing/checkout",
+                    json={"product_id": "prod_chosen_plan"},
+                )
+    finally:
+        _clear_checkout_auth()
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_checkout_disallowed_product_id_returns_400(test_client):
     """POST /billing/checkout with product_id not in allowed list returns 400."""
     _override_checkout_auth()

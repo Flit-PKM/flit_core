@@ -20,7 +20,7 @@ uv run pytest tests -q
 
 | Layer | Path | Role |
 |-------|------|------|
-| Bootstrap | `src/main.py` | App, middleware, routers, SPA |
+| Bootstrap | `src/main.py` | App, middleware, routers |
 | Config | `src/config.py` | pydantic-settings |
 | Auth | `src/auth/` | Login JWT, passwords, deps |
 | Routes | `src/routes/` | HTTP `/api/*`, `/api/v1/spaces`, `/api/v1/files`, `/api/v1/search` |

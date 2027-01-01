@@ -118,9 +118,7 @@ def sample_user_data() -> dict:
 
 @pytest.fixture
 def mcp_enabled(monkeypatch, test_db_session):
-    """Enable MCP routes for a test (re-register MCP ahead of SPA mount)."""
-    from starlette.routing import Mount
-
+    """Enable MCP routes for a test."""
     from config import settings
     from flit_mcp.setup import register_mcp
     from main import app
@@ -150,15 +148,8 @@ def mcp_enabled(monkeypatch, test_db_session):
     ):
         monkeypatch.setattr(f"{mod}.AsyncSessionFactory", _test_session_factory)
 
-    spa_mount = None
-    for i, route in enumerate(list(app.router.routes)):
-        if isinstance(route, Mount) and route.path in ("", "/"):
-            spa_mount = app.router.routes.pop(i)
-            break
     import flit_mcp.setup as mcp_setup
 
     mcp_setup._mcp_registered = False
     app.openapi_schema = None
     register_mcp(app)
-    if spa_mount is not None:
-        app.router.routes.append(spa_mount)

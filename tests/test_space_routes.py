@@ -142,7 +142,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
         content=b"x\n",
         headers=_auth(tok),
     )
-    assert gone.status_code == 405
+    assert gone.status_code == 404
 
     appended = test_client.post(
         "/api/v1/files",
@@ -303,7 +303,7 @@ async def test_create_uses_default_space_and_autocreates_notes(
         content=b"x\n",
         headers=_auth(tok),
     )
-    assert gone.status_code == 405
+    assert gone.status_code == 404
 
 
 @pytest.mark.asyncio

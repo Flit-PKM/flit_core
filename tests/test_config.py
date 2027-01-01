@@ -25,10 +25,10 @@ def test_cors_origins_default_when_empty(monkeypatch: pytest.MonkeyPatch):
     """CORS_ORIGINS missing or empty/blank => default list."""
     _minimal_postgres_env(monkeypatch, CORS_ORIGINS="")
     s = Settings()
-    assert s.CORS_ORIGINS == ["http://localhost:5173"]
+    assert s.CORS_ORIGINS == ["http://localhost:5173", "https://flit-pkm.com"]
     _minimal_postgres_env(monkeypatch, CORS_ORIGINS="   ")
     s2 = Settings()
-    assert s2.CORS_ORIGINS == ["http://localhost:5173"]
+    assert s2.CORS_ORIGINS == ["http://localhost:5173", "https://flit-pkm.com"]
 
 
 def test_cors_origins_comma_separated(monkeypatch: pytest.MonkeyPatch):
@@ -64,6 +64,12 @@ def test_public_base_url_required_in_production(monkeypatch: pytest.MonkeyPatch)
     _minimal_postgres_env(monkeypatch, ENVIRONMENT="production", PUBLIC_BASE_URL="")
     with pytest.raises(ValueError, match="PUBLIC_BASE_URL must be set"):
         Settings()
+
+
+def test_web_origin_defaults_to_flit_site(monkeypatch: pytest.MonkeyPatch):
+    _minimal_postgres_env(monkeypatch)
+    monkeypatch.delenv("WEB_ORIGIN", raising=False)
+    assert Settings().WEB_ORIGIN == "https://flit-pkm.com"
 
 
 def test_public_base_url_optional_in_development(monkeypatch: pytest.MonkeyPatch):

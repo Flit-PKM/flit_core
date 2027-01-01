@@ -1,6 +1,5 @@
 import json
 import logging
-from pathlib import Path
 
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -10,23 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from starlette.staticfiles import StaticFiles
 import uvicorn
-
-
-class SpaStaticFiles(StaticFiles):
-    """StaticFiles for SvelteKit adapter-static: path.html then 200.html SPA fallback."""
-
-    def lookup_path(self, path: str):
-        full_path, stat_result = super().lookup_path(path)
-        if stat_result is not None:
-            return full_path, stat_result
-        normalized = path.rstrip("/")
-        if normalized and not normalized.endswith(".html"):
-            full_path, stat_result = super().lookup_path(f"{normalized}.html")
-            if stat_result is not None:
-                return full_path, stat_result
-        return super().lookup_path("200.html")
 
 from routes.admin import router as admin_router
 from routes.admin_webhook import router as admin_webhook_router
@@ -84,9 +67,6 @@ def _format_for_log(obj: object) -> str:
 
 
 logger.info("FastAPI application starting up")
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-webapp_dir = PROJECT_ROOT / settings.WEBAPP_BUILD_DIR
 
 app = FastAPI(
     title="Flit Core",
@@ -224,7 +204,7 @@ async def base_app_exception_handler(request: Request, exc: BaseAppException):
     )
 
 
-# CORS: strict allowlist for /api and webapp; MCP routes reflect Origin (see middleware.cors).
+# CORS: strict allowlist for /api; MCP routes reflect Origin (see middleware.cors).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -259,16 +239,6 @@ app.include_router(billing_router, prefix="/api")
 # MCP service (protocol, OAuth, API keys) — sibling to /api, not under it
 register_mcp_openapi(app)
 register_mcp(app)
-
-# Mount SPA at / (after all API routes; unknown paths → path.html or 200.html for client routing)
-if webapp_dir.is_dir():
-    app.mount(
-        "/",
-        SpaStaticFiles(directory=str(webapp_dir), html=True),
-        name="frontend",
-    )
-else:
-    logger.info("Webapp build dir %s not found; SPA at / disabled", webapp_dir)
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -131,7 +131,7 @@ When `MCP_ENABLED=true`, MCP OAuth uses the same public URL as the rest of the A
 2. Clients open `GET /mcp/oauth/authorize` (PKCE + `resource={public_url}/mcp`) for the Flit login and consent UI — **not** bare `GET /mcp` (that endpoint returns 401 or MCP metadata, not the login page). On the consent screen, users choose **read**, **propose**, or **apply** access (the client’s `scope` query param only sets the default).
 3. Clients exchange the code at `POST /mcp/oauth/token` and call `POST /mcp` with the Bearer token.
 
-The OAuth login/consent pages use self-contained HTML/CSS under `src/flit_mcp/oauth/`. The Flit logo is vendored at `src/flit_mcp/oauth/static/flit_logo.svg` (copy from `webapp_build/images/flit_app_logo.svg` when the webapp logo changes).
+The OAuth login/consent pages stay on this API and use self-contained HTML/CSS under `src/flit_mcp/oauth/`. The Flit logo is vendored at `src/flit_mcp/oauth/static/flit_logo.svg`. The register link on that page goes to `WEB_ORIGIN`.
 
 Read-only tokens (`scope=read`) only expose read tools in MCP `tools/list`; write tools remain blocked on `tools/call` as well.
 
@@ -188,9 +188,10 @@ uv run pytest tests -v --cov=main --cov=auth --cov=database --cov=config --cov=e
 | **DB_PORT** | No | PostgreSQL port (default: `5432`) |
 | **DB_NAME** | When postgres | PostgreSQL database name |
 | **ENVIRONMENT** | No | `development` \| `production` \| `test` (default: `development`) |
-| **PUBLIC_BASE_URL** | When production | Canonical public URL (email links, MCP OAuth). Defaults in dev/test if unset. |
+| **PUBLIC_BASE_URL** | When production | Canonical public URL of this API (email confirm links, MCP OAuth). Defaults in dev/test if unset. |
+| **WEB_ORIGIN** | No | Flit web app origin for verify/reset redirects, default billing `return_url`, and the MCP register link (default: `https://flit-pkm.com`) |
 | **LOG_LEVEL** | No | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| **CORS_ORIGINS** | No | Comma-separated origins for web app / `/api` (default: `http://localhost:5173`) |
+| **CORS_ORIGINS** | No | Comma-separated origins for the web app / `/api` (default: `http://localhost:5173,https://flit-pkm.com`) |
 | **MCP_CORS_REFLECT_ORIGIN** | No | When MCP enabled (default `true`), reflect `Origin` on MCP routes for browser clients |
 | **ALLOWED_APPS_JSON** | No | JSON array of `{slug, name}` to override allowed apps |
 | **CONNECTION_CODE_EXPIRE_MINUTES** | No | TTL for connect codes (default: 10) |
@@ -225,7 +226,7 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 ## Production
 
 - **Run from project root:** `uv run python -m main` (listens on port 8000) or `uv run uvicorn main:app --host 0.0.0.0 --port 8000`. On Render and similar hosts, use the platform-injected shell `PORT` only in the start command (e.g. `--port $PORT`), not as an app settings variable. For multiple workers: `uv run uvicorn main:app --host 0.0.0.0 --port 8000 --workers N`, or run behind gunicorn with uvicorn workers.
-- **Environment:** Set `ENVIRONMENT=production`, `PUBLIC_BASE_URL` (e.g. `https://core.flit-pkm.com`), `LOG_LEVEL=INFO`, a strong unique `SECRET_KEY`, and explicit `CORS_ORIGINS` for your frontend(s). Do not use default or example values for `SECRET_KEY` in production.
+- **Environment:** Set `ENVIRONMENT=production`, `PUBLIC_BASE_URL` (e.g. `https://core.flit-pkm.com`), `WEB_ORIGIN` (default `https://flit-pkm.com`), `LOG_LEVEL=INFO`, a strong unique `SECRET_KEY`, and `CORS_ORIGINS` if the web app is not on the default origins. This API no longer serves the web app. Do not use default or example values for `SECRET_KEY` in production.
 - **Ignored env vars:** `VERIFY_EMAIL_BASE_URL`, `MCP_OAUTH_ISSUER`, and a pydantic `PORT` setting are not read. Use `PUBLIC_BASE_URL` and the uvicorn/cli listen port instead.
 - **Health check:** `GET /health` returns 200 when the app and database are reachable; it runs a lightweight DB probe. Use it for load balancer or orchestrator (e.g. Kubernetes) readiness/liveness probes. On DB failure it returns 503.
 - **Security:** In production, 422 responses do not include the request body, and 500 responses return a generic message; details are logged server-side only.

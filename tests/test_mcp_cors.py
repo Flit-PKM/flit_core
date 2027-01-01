@@ -55,7 +55,7 @@ def test_well_known_oauth_options_reflects_origin(mcp_enabled, test_client):
 
 
 def test_api_options_not_in_mcp_cors_allowlist(test_client):
-    """Non-MCP routes stay on CORS_ORIGINS only (default localhost:5173)."""
+    """Non-MCP routes stay on CORS_ORIGINS only (default localhost and flit-pkm.com)."""
     response = test_client.options(
         "/api/health",
         headers={

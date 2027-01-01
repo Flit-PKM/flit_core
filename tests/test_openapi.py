@@ -63,6 +63,11 @@ def test_register_is_public():
     assert not op.get("security")
 
 
+def test_root_is_not_the_web_app(test_client):
+    response = test_client.get("/")
+    assert response.status_code == 404
+
+
 def test_http_bearer_scheme_documented():
     schema = _fresh_schema()
     bearer = schema["components"]["securitySchemes"]["HTTPBearer"]
