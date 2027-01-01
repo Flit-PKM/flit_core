@@ -5,15 +5,15 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class VaultCreate(BaseModel):
+class SpaceCreate(BaseModel):
     name: str = Field(min_length=1)
 
 
-class VaultRename(BaseModel):
+class SpaceRename(BaseModel):
     name: str = Field(min_length=1)
 
 
-class VaultRead(BaseModel):
+class SpaceRead(BaseModel):
     id: str
     name: str
     last_seq: int
@@ -22,9 +22,9 @@ class VaultRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class VaultFileListItem(BaseModel):
+class SpaceFileListItem(BaseModel):
     id: str
-    vault_id: str
+    space_id: str
     path: str
     content_sha256: str
     rev: int
@@ -37,26 +37,26 @@ class VaultFileListItem(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class VaultFileRead(VaultFileListItem):
+class SpaceFileRead(SpaceFileListItem):
     content: str
 
 
-class VaultFilePatch(BaseModel):
+class SpaceFilePatch(BaseModel):
     path: str | None = Field(default=None, min_length=1)
     pinned: bool | None = None
     color: int | None = Field(default=None, ge=0, le=359)
 
 
-class VaultTagCount(BaseModel):
+class SpaceTagCount(BaseModel):
     tag: str
     count: int
 
 
-class VaultTagRename(BaseModel):
+class SpaceTagRename(BaseModel):
     name: str = Field(min_length=1)
 
 
-class VaultLinkRead(BaseModel):
+class SpaceLinkRead(BaseModel):
     link_kind: str
     raw_target: str
     target_file_id: str | None
@@ -66,7 +66,7 @@ class VaultLinkRead(BaseModel):
     source_file_id: str
 
 
-class VaultRelationshipRead(BaseModel):
+class SpaceRelationshipRead(BaseModel):
     id: str
     rel_type: str
     source_file_id: str | None
@@ -74,28 +74,28 @@ class VaultRelationshipRead(BaseModel):
     raw_target: str
 
 
-class VaultLinksRead(BaseModel):
-    outgoing: list[VaultLinkRead]
-    backlinks: list[VaultLinkRead]
-    relationships: list[VaultRelationshipRead]
-    inverse_relationships: list[VaultRelationshipRead]
+class SpaceLinksRead(BaseModel):
+    outgoing: list[SpaceLinkRead]
+    backlinks: list[SpaceLinkRead]
+    relationships: list[SpaceRelationshipRead]
+    inverse_relationships: list[SpaceRelationshipRead]
 
 
-class VaultSearchHit(BaseModel):
+class SpaceSearchHit(BaseModel):
     file_id: str
-    vault_id: str
-    vault_name: str
+    space_id: str
+    space_name: str
     path: str
     content_sha256: str
     title: str
 
 
-class VaultImportResult(BaseModel):
+class SpaceImportResult(BaseModel):
     file_ids: list[str]
     imported: int
 
 
-class VaultSuggestionRead(BaseModel):
+class SpaceSuggestionRead(BaseModel):
     id: str
     file_id: str
     op: str
@@ -109,7 +109,7 @@ class VaultSuggestionRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class VaultSuggestionResult(BaseModel):
+class SpaceSuggestionResult(BaseModel):
     status: str
     id: str
     file_id: str | None = None

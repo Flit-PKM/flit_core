@@ -11,7 +11,9 @@ from database.session import get_async_session
 from exceptions import NotFoundError, ValidationError
 from models.user import User
 from schemas.mcp_api_key import McpApiKeyCreate, McpApiKeyCreated, McpApiKeyRead
+from schemas.mcp_space_grant import McpSpaceIds
 from service.mcp_api_key import create_mcp_api_key, list_mcp_api_keys, revoke_mcp_api_key
+from service.space_access import list_agent_space_ids, set_api_key_spaces
 
 router = APIRouter(prefix="/mcp/api-keys", tags=["mcp-api-keys"])
 
@@ -46,6 +48,7 @@ async def create_api_key(
         name=row.name,
         key_prefix=row.key_prefix,
         scopes=row.scopes,
+        space_ids=await list_agent_space_ids(db, "mcp_api_key", row.id),
         api_key=plaintext,
         created_at=row.created_at,
     )
@@ -59,7 +62,27 @@ async def list_api_keys(
     """List MCP API keys for the current user (prefixes only). Requires JWT."""
     _require_mcp_enabled()
     rows = await list_mcp_api_keys(db, current_user.id)
-    return [McpApiKeyRead.model_validate(r) for r in rows]
+    reads = []
+    for row in rows:
+        item = McpApiKeyRead.model_validate(row)
+        item.space_ids = await list_agent_space_ids(db, "mcp_api_key", row.id)
+        reads.append(item)
+    return reads
+
+
+@router.put("/{key_id}/spaces", response_model=McpSpaceIds)
+async def put_api_key_spaces(
+    key_id: int,
+    body: McpSpaceIds,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+) -> McpSpaceIds:
+    _require_mcp_enabled()
+    try:
+        space_ids = await set_api_key_spaces(db, current_user.id, key_id, body.space_ids)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=e.detail) from e
+    return McpSpaceIds(space_ids=space_ids)
 
 
 @router.delete("/{key_id}", status_code=status.HTTP_204_NO_CONTENT)

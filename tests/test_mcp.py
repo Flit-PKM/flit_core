@@ -85,7 +85,7 @@ async def test_get_mcp_unauthenticated_returns_401_not_spa(mcp_enabled, test_cli
 
 
 @pytest.mark.asyncio
-async def test_mcp_tools_list_apply_scope_sees_vault_tools(
+async def test_mcp_tools_list_apply_scope_sees_space_tools(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     user_data = sample_user_data.copy()

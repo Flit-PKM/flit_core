@@ -1,6 +1,6 @@
 # Flit Core
 
-Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with PostgreSQL, JWT auth, OAuth-style app connections, and Markdown vaults.
+Backend API for **Flit** (PKM / personal knowledge management). FastAPI app with PostgreSQL, JWT auth, OAuth-style app connections, and Markdown spaces.
 
 ## Requirements
 
@@ -108,7 +108,7 @@ flit_core/
 | OAuth | `/oauth` | Token refresh, revoke |
 | Connected apps | `/connected-apps` | List/revoke connected apps (Flit, Still — not MCP agents) |
 | Apps | `/apps` | Allowed app list (e.g. Flit, Still) |
-| Vaults | `/v1/vaults`, `/v1/files`, `/v1/search` | Owner-scoped Markdown vaults, files, links, search, export-ZIP import |
+| Spaces | `/v1/spaces`, `/v1/files`, `/v1/search` | Owner-scoped Markdown spaces, files, links, search, export-ZIP import |
 | Subscriptions | `/subscriptions` | Subscribe/unsubscribe (Cloudflare Turnstile) |
 | Feedback | `/feedback` | Public feedback (Turnstile); admin list/reply |
 | MCP | `/mcp` | MCP server for agents (JSON-RPC tools + `flit://` resources; separate from `/api`) |
@@ -234,7 +234,7 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 ## Scripts
 
 - **scripts/grant_superuser.py** – Grant superuser to an existing user by email or id (`DATABASE_URL` only). See [docs/superuser.md](docs/superuser.md).
-- **scripts/import_vault_export.py** – Import an old markdown-export ZIP into a vault. See [docs/vault-core.md](docs/vault-core.md).
+- **scripts/import_space_export.py** – Import an old markdown-export ZIP into a space. See [docs/space-core.md](docs/space-core.md).
 
 ## License
 

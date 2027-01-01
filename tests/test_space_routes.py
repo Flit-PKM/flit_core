@@ -1,4 +1,4 @@
-"""Vault HTTP API: CRUD, files, links, search, import, ownership."""
+"""Space HTTP API: CRUD, files, links, search, import, ownership."""
 
 from __future__ import annotations
 
@@ -39,42 +39,42 @@ def _auth(token: str) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_vault_crud_and_ownership(test_client, test_db_session: AsyncSession):
+async def test_space_crud_and_ownership(test_client, test_db_session: AsyncSession):
     owner = await _user(test_db_session, "owner@example.com", "owner")
     other = await _user(test_db_session, "other@example.com", "other")
     owner_tok = _login(test_client, owner.email, "testpassword123")
     other_tok = _login(test_client, other.email, "testpassword123")
 
     created = test_client.post(
-        "/api/v1/vaults", json={"name": "Main"}, headers=_auth(owner_tok)
+        "/api/v1/spaces", json={"name": "Main"}, headers=_auth(owner_tok)
     )
     assert created.status_code == 201
-    vault_id = created.json()["id"]
+    space_id = created.json()["id"]
 
-    listed = test_client.get("/api/v1/vaults", headers=_auth(owner_tok))
+    listed = test_client.get("/api/v1/spaces", headers=_auth(owner_tok))
     assert listed.status_code == 200
-    assert [v["id"] for v in listed.json()] == [vault_id]
+    assert [v["id"] for v in listed.json()] == [space_id]
 
     renamed = test_client.patch(
-        f"/api/v1/vaults/{vault_id}",
+        f"/api/v1/spaces/{space_id}",
         json={"name": "Work"},
         headers=_auth(owner_tok),
     )
     assert renamed.status_code == 200
     assert renamed.json()["name"] == "Work"
 
-    stolen = test_client.get("/api/v1/vaults", headers=_auth(other_tok))
+    stolen = test_client.get("/api/v1/spaces", headers=_auth(other_tok))
     assert stolen.json() == []
     forbidden = test_client.patch(
-        f"/api/v1/vaults/{vault_id}",
+        f"/api/v1/spaces/{space_id}",
         json={"name": "Nope"},
         headers=_auth(other_tok),
     )
     assert forbidden.status_code == 404
 
-    deleted = test_client.delete(f"/api/v1/vaults/{vault_id}", headers=_auth(owner_tok))
+    deleted = test_client.delete(f"/api/v1/spaces/{space_id}", headers=_auth(owner_tok))
     assert deleted.status_code == 204
-    assert test_client.get("/api/v1/vaults", headers=_auth(owner_tok)).json() == []
+    assert test_client.get("/api/v1/spaces", headers=_auth(owner_tok)).json() == []
 
 
 @pytest.mark.asyncio
@@ -85,13 +85,13 @@ async def test_file_write_read_concurrency_rename_delete_append(
     other = await _user(test_db_session, "spy@example.com", "spy")
     tok = _login(test_client, owner.email, "testpassword123")
     spy = _login(test_client, other.email, "testpassword123")
-    vault_id = test_client.post(
-        "/api/v1/vaults", json={"name": "Main"}, headers=_auth(tok)
+    space_id = test_client.post(
+        "/api/v1/spaces", json={"name": "Main"}, headers=_auth(tok)
     ).json()["id"]
 
     created = test_client.post(
         "/api/v1/files",
-        params={"path": "Alpha.md", "vault_id": vault_id},
+        params={"path": "Alpha.md", "space_id": space_id},
         content=b"---\ntitle: Alpha\n---\nHello searchme\n",
         headers={**_auth(tok), "Content-Type": "text/markdown"},
     )
@@ -103,7 +103,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert listed.status_code == 200
     assert listed.json()[0]["path"] == "Alpha.md"
     assert listed.json()[0]["id"] == file_id
-    assert listed.json()[0]["vault_id"] == vault_id
+    assert listed.json()[0]["space_id"] == space_id
     assert listed.json()[0]["pinned"] is False
     assert listed.json()[0]["color"] is None
     assert listed.json()[0]["tags"] == []
@@ -151,7 +151,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
         headers=_auth(tok),
     )
     assert appended.status_code == 201
-    assert appended.json()["vault_id"] == vault_id
+    assert appended.json()["space_id"] == space_id
     assert "follows:" in appended.json()["content"]
     beta_id = appended.json()["id"]
 
@@ -181,8 +181,8 @@ async def test_file_write_read_concurrency_rename_delete_append(
 async def test_import_zip_and_unauthenticated(test_client, test_db_session: AsyncSession):
     owner = await _user(test_db_session, "import@example.com", "importer")
     tok = _login(test_client, owner.email, "testpassword123")
-    vault_id = test_client.post(
-        "/api/v1/vaults", json={"name": "Imported"}, headers=_auth(tok)
+    space_id = test_client.post(
+        "/api/v1/spaces", json={"name": "Imported"}, headers=_auth(tok)
     ).json()["id"]
 
     buf = io.BytesIO()
@@ -192,52 +192,52 @@ async def test_import_zip_and_unauthenticated(test_client, test_db_session: Asyn
             "---\ntitle: Alpha\ncategories:\n  - Work\nstatus: PUBLISHED\n---\nBody\n",
         )
     r = test_client.post(
-        f"/api/v1/vaults/{vault_id}/import",
+        f"/api/v1/spaces/{space_id}/import",
         files={"file": ("export.zip", buf.getvalue(), "application/zip")},
         headers=_auth(tok),
     )
     assert r.status_code == 200
     assert r.json()["imported"] == 1
-    listed = test_client.get("/api/v1/files", params={"vault_id": vault_id}, headers=_auth(tok))
+    listed = test_client.get("/api/v1/files", params={"space_id": space_id}, headers=_auth(tok))
     assert listed.json()[0]["path"] == "Alpha.md"
 
-    anon = test_client.get("/api/v1/vaults")
+    anon = test_client.get("/api/v1/spaces")
     assert anon.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_files_list_filters_pin_and_cross_vault_search(
+async def test_files_list_filters_pin_and_cross_space_search(
     test_client, test_db_session: AsyncSession
 ):
     owner = await _user(test_db_session, "filters@example.com", "filters")
     tok = _login(test_client, owner.email, "testpassword123")
-    vault_a = test_client.post(
-        "/api/v1/vaults", json={"name": "A"}, headers=_auth(tok)
+    space_a = test_client.post(
+        "/api/v1/spaces", json={"name": "A"}, headers=_auth(tok)
     ).json()["id"]
-    vault_b = test_client.post(
-        "/api/v1/vaults", json={"name": "B"}, headers=_auth(tok)
+    space_b = test_client.post(
+        "/api/v1/spaces", json={"name": "B"}, headers=_auth(tok)
     ).json()["id"]
     a = test_client.post(
         "/api/v1/files",
-        params={"path": "A.md", "vault_id": vault_a},
+        params={"path": "A.md", "space_id": space_a},
         content=b"---\ntags:\n  - project\n---\nsharedword\n",
         headers=_auth(tok),
     ).json()
     b = test_client.post(
         "/api/v1/files",
-        params={"path": "B.md", "vault_id": vault_b},
+        params={"path": "B.md", "space_id": space_b},
         content=b"---\ntags:\n  - project/flit\n---\nsharedword\n",
         headers=_auth(tok),
     ).json()
 
     all_files = test_client.get("/api/v1/files", headers=_auth(tok)).json()
     assert {row["id"] for row in all_files} == {a["id"], b["id"]}
-    assert all("vault_id" in row for row in all_files)
+    assert all("space_id" in row for row in all_files)
 
     tagged = test_client.get("/api/v1/files", params={"tag": "project"}, headers=_auth(tok)).json()
     assert {row["id"] for row in tagged} == {a["id"], b["id"]}
     only_b = test_client.get(
-        "/api/v1/files", params={"vault_id": vault_b}, headers=_auth(tok)
+        "/api/v1/files", params={"space_id": space_b}, headers=_auth(tok)
     ).json()
     assert [row["id"] for row in only_b] == [b["id"]]
 
@@ -258,18 +258,18 @@ async def test_files_list_filters_pin_and_cross_vault_search(
     assert {hit["file_id"] for hit in hits} == {a["id"], b["id"]}
     scoped = test_client.get(
         "/api/v1/search",
-        params={"q": "sharedword", "vault_id": vault_a},
+        params={"q": "sharedword", "space_id": space_a},
         headers=_auth(tok),
     ).json()
     assert [hit["file_id"] for hit in scoped] == [a["id"]]
-    assert scoped[0]["vault_name"] == "A"
+    assert scoped[0]["space_name"] == "A"
 
 
 @pytest.mark.asyncio
-async def test_create_uses_default_vault_and_autocreates_notes(
+async def test_create_uses_default_space_and_autocreates_notes(
     test_client, test_db_session: AsyncSession
 ):
-    owner = await _user(test_db_session, "default@example.com", "defaultvault")
+    owner = await _user(test_db_session, "default@example.com", "defaultspace")
     tok = _login(test_client, owner.email, "testpassword123")
 
     created = test_client.post(
@@ -279,13 +279,13 @@ async def test_create_uses_default_vault_and_autocreates_notes(
         headers=_auth(tok),
     )
     assert created.status_code == 201
-    vaults = test_client.get("/api/v1/vaults", headers=_auth(tok)).json()
-    assert len(vaults) == 1
-    assert vaults[0]["name"] == "Notes"
-    assert created.json()["vault_id"] == vaults[0]["id"]
+    spaces = test_client.get("/api/v1/spaces", headers=_auth(tok)).json()
+    assert len(spaces) == 1
+    assert spaces[0]["name"] == "Notes"
+    assert created.json()["space_id"] == spaces[0]["id"]
 
     older = test_client.post(
-        "/api/v1/vaults", json={"name": "Later"}, headers=_auth(tok)
+        "/api/v1/spaces", json={"name": "Later"}, headers=_auth(tok)
     ).json()["id"]
     again = test_client.post(
         "/api/v1/files",
@@ -294,11 +294,11 @@ async def test_create_uses_default_vault_and_autocreates_notes(
         headers=_auth(tok),
     )
     assert again.status_code == 201
-    assert again.json()["vault_id"] == vaults[0]["id"]
-    assert again.json()["vault_id"] != older
+    assert again.json()["space_id"] == spaces[0]["id"]
+    assert again.json()["space_id"] != older
 
     gone = test_client.post(
-        f"/api/v1/vaults/{vaults[0]['id']}/files",
+        f"/api/v1/spaces/{spaces[0]['id']}/files",
         params={"path": "Old.md"},
         content=b"x\n",
         headers=_auth(tok),

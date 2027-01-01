@@ -18,19 +18,20 @@ from .user import User
 from .mcp_access_token import McpAccessToken
 from .mcp_refresh_token import McpRefreshToken
 from .mcp_api_key import McpApiKey
+from .mcp_space_grant import McpSpaceGrant
 from .mcp_oauth_authorization_code import (
     McpOAuthAuthorizationCode,
     McpOAuthPendingAuthorization,
 )
 from .mcp_oauth_cimd_cache import McpOAuthCimdCache
 from .mcp_oauth_registered_client import McpOAuthRegisteredClient
-from .vault import (
+from .space import (
     FileRevision,
     FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,
     SyncEvent,
-    Vault,
-    VaultFile,
+    Space,
+    SpaceFile,
 )

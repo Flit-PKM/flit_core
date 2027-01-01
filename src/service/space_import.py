@@ -1,4 +1,4 @@
-"""Import a Flit markdown-export ZIP into a vault."""
+"""Import a Flit markdown-export ZIP into a space."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import BusinessLogicError
-from service.vault_files import put_file
-from service.vault_frontmatter import (
+from service.space_files import put_file
+from service.space_frontmatter import (
     remove_frontmatter_key,
     replace_wikilink_targets,
     set_frontmatter_list,
 )
-from service.vault_parse import load_frontmatter, split_frontmatter
+from service.space_parse import load_frontmatter, split_frontmatter
 
 _ILLEGAL_FILENAME_CHARS = re.compile(r'[/\\:*?"<>|]')
 _ID_SUFFIX = re.compile(r"_(\d+)$")
@@ -234,7 +234,7 @@ def build_imported_markdown(note: _ExportNote, key_to_stem: dict[str, str], edge
 
 async def import_markdown_export_zip(
     session: AsyncSession,
-    vault_id: str,
+    space_id: str,
     data: bytes,
     *,
     actor: str = "user",
@@ -253,7 +253,7 @@ async def import_markdown_export_zip(
         markdown = build_imported_markdown(note, key_to_stem, collected.get(note.new_stem, {}))
         row = await put_file(
             session,
-            vault_id,
+            space_id,
             f"{note.new_stem}.md",
             markdown.encode("utf-8"),
             actor=actor,

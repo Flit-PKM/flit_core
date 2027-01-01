@@ -15,7 +15,7 @@ def test_is_mcp_cors_path():
     assert is_mcp_cors_path("/.well-known/oauth-authorization-server")
     assert is_mcp_cors_path("/.well-known/oauth-protected-resource/mcp")
     assert not is_mcp_cors_path("/api/health")
-    assert not is_mcp_cors_path("/api/v1/vaults")
+    assert not is_mcp_cors_path("/api/v1/spaces")
 
 
 @pytest.mark.parametrize(

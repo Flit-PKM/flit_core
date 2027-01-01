@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from service.vault_parse import parse_note, split_frontmatter
+from service.space_parse import parse_note, split_frontmatter
 
 
 def test_split_frontmatter_lf_and_body():

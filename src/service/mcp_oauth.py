@@ -393,6 +393,9 @@ async def _issue_mcp_tokens(
     )
     session.add(refresh_row)
     await session.flush()
+    from service.space_access import grant_default_space
+
+    await grant_default_space(session, user_id, "mcp_oauth", refresh_row.id)
 
     access_row = McpAccessToken(
         token=access_jwt,
@@ -437,7 +440,7 @@ async def refresh_mcp_access_token(
         old_access.revoked = True
 
     refresh_row.revoked_at = _naive(utcnow())
-    return await _issue_mcp_tokens(
+    access_row, new_refresh = await _issue_mcp_tokens(
         session,
         user_id=refresh_row.user_id,
         scopes=refresh_row.scopes,
@@ -445,6 +448,12 @@ async def refresh_mcp_access_token(
         client_id=refresh_row.client_id,
         client_name=refresh_row.client_name,
     )
+    from service.space_access import copy_agent_spaces
+
+    await copy_agent_spaces(
+        session, refresh_row.user_id, "mcp_oauth", refresh_row.id, new_refresh.id
+    )
+    return access_row, new_refresh
 
 
 def _audience_matches(payload: dict, expected: str) -> bool:

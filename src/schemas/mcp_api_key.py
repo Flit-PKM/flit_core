@@ -18,6 +18,7 @@ class McpApiKeyCreated(BaseModel):
     name: str
     key_prefix: str
     scopes: str
+    space_ids: list[str] = Field(default_factory=list)
     api_key: str = Field(..., description="Plaintext key; shown only once")
     created_at: datetime
 
@@ -27,6 +28,7 @@ class McpApiKeyRead(BaseModel):
     name: str
     key_prefix: str
     scopes: str
+    space_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     last_used_at: datetime | None
 

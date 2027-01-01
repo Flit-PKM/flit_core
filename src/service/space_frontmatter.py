@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from service.vault_parse import _iter_unmasked_spans, split_frontmatter
+from service.space_parse import _iter_unmasked_spans, split_frontmatter
 
 _KEY_LINE = re.compile(r"^([A-Za-z0-9_/-]+)\s*:(.*)$")
 _BLOCK_ITEM = re.compile(r"^(\s*)-\s+(.*)$")
@@ -144,7 +144,7 @@ def remove_frontmatter_key(text: str, key: str) -> str:
 
 
 def append_frontmatter_list_value(text: str, key: str, value: str) -> str:
-    from service.vault_parse import load_frontmatter
+    from service.space_parse import load_frontmatter
 
     inner, _body, _nl = split_frontmatter(text)
     meta = load_frontmatter(inner)

@@ -22,7 +22,7 @@ from service.entitlement import (
     require_active_entitlement,
 )
 from service.mcp_oauth import mcp_issuer
-from service.vault_files import list_vaults
+from service.space_access import list_allowed_spaces
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +56,10 @@ async def _mcp_auth_validator(
                     message=ENTITLEMENT_REQUIRED_DETAIL,
                 )
             check_mcp_rate_limit(ctx.user_id)
-            vaults = await list_vaults(session, ctx.user_id)
+            spaces = await list_allowed_spaces(session, ctx)
             await session.commit()
             mcp_auth_ctx_var.set(ctx)
-            mcp_instructions_var.set(_vault_instructions(vaults))
+            mcp_instructions_var.set(_space_instructions(spaces))
             return ctx
         except MCPError:
             raise
@@ -82,15 +82,15 @@ def _skill_guidance() -> str:
     return text.strip()
 
 
-def _vault_instructions(vaults) -> str:
-    if not vaults:
-        head = "No vaults yet. create_note creates a vault named Notes."
+def _space_instructions(spaces) -> str:
+    if not spaces:
+        head = "No spaces yet. create_note creates a space named Notes."
     else:
-        lines = ["Vaults:"]
-        for index, vault in enumerate(vaults):
+        lines = ["Spaces:"]
+        for index, space in enumerate(spaces):
             mark = " (default)" if index == 0 else ""
-            lines.append(f"- {vault.name} ({vault.id}){mark}")
-        lines.append("create_note vault may be an id or exact name; omit it for the default.")
+            lines.append(f"- {space.name} ({space.id}){mark}")
+        lines.append("create_note space may be an id or exact name; omit it for the marked default.")
         head = "\n".join(lines)
     return f"{head}\n\n{_skill_guidance()}"
 
@@ -98,7 +98,7 @@ def _vault_instructions(vaults) -> str:
 _handle_initialize = mcp_router_mod.handle_initialize
 
 
-def _handle_initialize_with_vaults(params, protocol_version, server_info=None):
+def _handle_initialize_with_spaces(params, protocol_version, server_info=None):
     result = _handle_initialize(params, protocol_version, server_info)
     instructions = mcp_instructions_var.get()
     if instructions:
@@ -106,7 +106,7 @@ def _handle_initialize_with_vaults(params, protocol_version, server_info=None):
     return result
 
 
-mcp_router_mod.handle_initialize = _handle_initialize_with_vaults
+mcp_router_mod.handle_initialize = _handle_initialize_with_spaces
 
 
 def _issuer_base_url() -> str | None:

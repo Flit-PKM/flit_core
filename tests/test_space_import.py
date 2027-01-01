@@ -10,11 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.password import get_password_hash
-from models.vault import NoteRelationship, VaultFile
+from models.space import NoteRelationship, SpaceFile
 from service.user import create_user
-from service.vault_files import create_vault
-from service.vault_import import import_markdown_export_zip
-from service.vault_parse import decode_note_bytes, parse_note
+from service.space_files import create_space
+from service.space_import import import_markdown_export_zip
+from service.space_parse import decode_note_bytes, parse_note
 
 
 async def _user(session: AsyncSession, sample_user_data: dict):
@@ -69,7 +69,7 @@ async def test_import_strips_id_maps_tags_and_keeps_own_relationships_heading(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Imported")
+    space = await create_space(test_db_session, user.id, "Imported")
     name_a, text_a = _export_note(
         "Alpha",
         1,
@@ -79,10 +79,10 @@ async def test_import_strips_id_maps_tags_and_keeps_own_relationships_heading(
     )
     name_b, text_b = _export_note("Beta", 2, "Beta body.\n", categories=["Work"])
     await import_markdown_export_zip(
-        test_db_session, vault.id, _zip({name_a: text_a, name_b: text_b})
+        test_db_session, space.id, _zip({name_a: text_a, name_b: text_b})
     )
     rows = (
-        await test_db_session.execute(select(VaultFile).where(VaultFile.vault_id == vault.id))
+        await test_db_session.execute(select(SpaceFile).where(SpaceFile.space_id == space.id))
     ).scalars().all()
     by_path = {r.path: r for r in rows}
     assert set(by_path) == {"Alpha.md", "Beta.md"}
@@ -105,20 +105,20 @@ async def test_import_title_collision_gets_numeric_suffix(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Imported")
+    space = await create_space(test_db_session, user.id, "Imported")
     name_a, text_a = _export_note("Same", 1, "One\n")
     name_b, text_b = _export_note("Same", 2, "Two\n")
     name_c, text_c = _export_note("same", 3, "Three\n")
     await import_markdown_export_zip(
         test_db_session,
-        vault.id,
+        space.id,
         _zip({name_a: text_a, name_b: text_b, name_c: text_c}),
     )
     paths = {
         r.path
         for r in (
             await test_db_session.execute(
-                select(VaultFile).where(VaultFile.vault_id == vault.id)
+                select(SpaceFile).where(SpaceFile.space_id == space.id)
             )
         ).scalars().all()
     }
@@ -130,7 +130,7 @@ async def test_import_append_pair_writes_follows_only_on_later_note(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Imported")
+    space = await create_space(test_db_session, user.id, "Imported")
     name_a, text_a = _export_note(
         "A",
         1,
@@ -144,10 +144,10 @@ async def test_import_append_pair_writes_follows_only_on_later_note(
         rel_lines=["**Follows from**: [[A_1]]"],
     )
     await import_markdown_export_zip(
-        test_db_session, vault.id, _zip({name_a: text_a, name_b: text_b})
+        test_db_session, space.id, _zip({name_a: text_a, name_b: text_b})
     )
     rows = (
-        await test_db_session.execute(select(VaultFile).where(VaultFile.vault_id == vault.id))
+        await test_db_session.execute(select(SpaceFile).where(SpaceFile.space_id == space.id))
     ).scalars().all()
     by_path = {r.path: r for r in rows}
     parsed_a = parse_note(decode_note_bytes(by_path["A.md"].raw_bytes))
@@ -156,7 +156,7 @@ async def test_import_append_pair_writes_follows_only_on_later_note(
     assert [(r.rel_type, r.link_target) for r in parsed_b.relationships] == [("follows", "A")]
     rels = (
         await test_db_session.execute(
-            select(NoteRelationship).where(NoteRelationship.vault_id == vault.id)
+            select(NoteRelationship).where(NoteRelationship.space_id == space.id)
         )
     ).scalars().all()
     assert len(rels) == 1

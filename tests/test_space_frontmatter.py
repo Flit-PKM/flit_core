@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from service.vault_frontmatter import (
+from service.space_frontmatter import (
     remove_frontmatter_key,
     replace_wikilink_targets,
     set_frontmatter_list,
 )
-from service.vault_parse import parse_note
+from service.space_parse import parse_note
 
 
 COMMENTED = """---

@@ -42,7 +42,7 @@ from routes.feedback import router as feedback_router
 from routes.verify import router as verify_router
 from routes.password_reset import router as password_reset_router
 from routes.billing import router as billing_router
-from routes.vault import router as vault_router
+from routes.space import router as space_router
 from flit_mcp.openapi import augment_mcp_openapi
 from openapi_augment import augment_core_openapi
 from flit_mcp.setup import register_mcp, register_mcp_openapi
@@ -249,7 +249,7 @@ app.include_router(oauth_router, prefix="/api")
 app.include_router(connected_app_router, prefix="/api")
 app.include_router(connect_router, prefix="/api")
 app.include_router(app_router, prefix="/api")
-app.include_router(vault_router, prefix="/api")
+app.include_router(space_router, prefix="/api")
 app.include_router(subscription_router, prefix="/api")
 app.include_router(feedback_router, prefix="/api")
 app.include_router(verify_router, prefix="/api")

@@ -1,13 +1,13 @@
-"""Rebuild derived link, tag, and relationship rows for a vault file."""
+"""Rebuild derived link, tag, and relationship rows for a space file."""
 
 from __future__ import annotations
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.vault import NoteLink, NoteRelationship, NoteTag, VaultFile
-from service.vault_parse import decode_note_bytes, parse_note, stem_of
-from service.vault_ulid import new_ulid
+from models.space import NoteLink, NoteRelationship, NoteTag, SpaceFile
+from service.space_parse import decode_note_bytes, parse_note, stem_of
+from service.space_ulid import new_ulid
 
 
 def _norm_target(raw: str) -> str:
@@ -17,10 +17,10 @@ def _norm_target(raw: str) -> str:
     return text
 
 
-async def _vault_catalog(
-    session: AsyncSession, vault_id: str
-) -> tuple[list[VaultFile], dict[str, list[str]]]:
-    result = await session.execute(select(VaultFile).where(VaultFile.vault_id == vault_id))
+async def _space_catalog(
+    session: AsyncSession, space_id: str
+) -> tuple[list[SpaceFile], dict[str, list[str]]]:
+    result = await session.execute(select(SpaceFile).where(SpaceFile.space_id == space_id))
     files = list(result.scalars().all())
     aliases: dict[str, list[str]] = {}
     for row in files:
@@ -31,7 +31,7 @@ async def _vault_catalog(
 
 def resolve_target(
     raw_target: str,
-    files: list[VaultFile],
+    files: list[SpaceFile],
     aliases: dict[str, list[str]],
 ) -> str | None:
     target = _norm_target(raw_target)
@@ -62,15 +62,15 @@ def resolve_target(
     return None
 
 
-async def reindex_file(session: AsyncSession, vault_file: VaultFile) -> None:
-    await session.execute(delete(NoteLink).where(NoteLink.source_file_id == vault_file.id))
+async def reindex_file(session: AsyncSession, space_file: SpaceFile) -> None:
+    await session.execute(delete(NoteLink).where(NoteLink.source_file_id == space_file.id))
     await session.execute(
-        delete(NoteRelationship).where(NoteRelationship.source_file_id == vault_file.id)
+        delete(NoteRelationship).where(NoteRelationship.source_file_id == space_file.id)
     )
-    await session.execute(delete(NoteTag).where(NoteTag.file_id == vault_file.id))
+    await session.execute(delete(NoteTag).where(NoteTag.file_id == space_file.id))
 
-    parsed = parse_note(decode_note_bytes(vault_file.raw_bytes))
-    files, aliases = await _vault_catalog(session, vault_file.vault_id)
+    parsed = parse_note(decode_note_bytes(space_file.raw_bytes))
+    files, aliases = await _space_catalog(session, space_file.space_id)
 
     for link in parsed.links:
         target_id = None
@@ -78,8 +78,8 @@ async def reindex_file(session: AsyncSession, vault_file: VaultFile) -> None:
             target_id = resolve_target(link.raw_target, files, aliases)
         session.add(
             NoteLink(
-                vault_id=vault_file.vault_id,
-                source_file_id=vault_file.id,
+                space_id=space_file.space_id,
+                source_file_id=space_file.id,
                 link_kind=link.link_kind,
                 raw_target=link.raw_target,
                 target_file_id=target_id,
@@ -98,8 +98,8 @@ async def reindex_file(session: AsyncSession, vault_file: VaultFile) -> None:
         session.add(
             NoteRelationship(
                 id=new_ulid(),
-                vault_id=vault_file.vault_id,
-                source_file_id=vault_file.id,
+                space_id=space_file.space_id,
+                source_file_id=space_file.id,
                 target_file_id=resolve_target(rel.link_target, files, aliases),
                 rel_type=rel.rel_type,
                 raw_target=rel.raw_target,
@@ -114,8 +114,8 @@ async def reindex_file(session: AsyncSession, vault_file: VaultFile) -> None:
         seen_tags.add(key)
         session.add(
             NoteTag(
-                vault_id=vault_file.vault_id,
-                file_id=vault_file.id,
+                space_id=space_file.space_id,
+                file_id=space_file.id,
                 tag=tag.tag,
                 tag_lower=tag.tag.lower(),
                 origin=tag.origin,
@@ -124,16 +124,16 @@ async def reindex_file(session: AsyncSession, vault_file: VaultFile) -> None:
     await session.flush()
 
 
-async def reresolve_vault(session: AsyncSession, vault_id: str) -> None:
-    files, aliases = await _vault_catalog(session, vault_id)
-    links = await session.execute(select(NoteLink).where(NoteLink.vault_id == vault_id))
+async def reresolve_space(session: AsyncSession, space_id: str) -> None:
+    files, aliases = await _space_catalog(session, space_id)
+    links = await session.execute(select(NoteLink).where(NoteLink.space_id == space_id))
     for link in links.scalars().all():
         if link.link_kind == "external_url":
             link.target_file_id = None
             continue
         link.target_file_id = resolve_target(link.raw_target, files, aliases)
     rels = await session.execute(
-        select(NoteRelationship).where(NoteRelationship.vault_id == vault_id)
+        select(NoteRelationship).where(NoteRelationship.space_id == space_id)
     )
     for rel in rels.scalars().all():
         inner = rel.raw_target
@@ -144,17 +144,17 @@ async def reresolve_vault(session: AsyncSession, vault_id: str) -> None:
     await session.flush()
 
 
-async def unlink_deleted_file(session: AsyncSession, vault_id: str, file_id: str) -> None:
+async def unlink_deleted_file(session: AsyncSession, space_id: str, file_id: str) -> None:
     links = await session.execute(
         select(NoteLink).where(
-            NoteLink.vault_id == vault_id, NoteLink.target_file_id == file_id
+            NoteLink.space_id == space_id, NoteLink.target_file_id == file_id
         )
     )
     for link in links.scalars().all():
         link.target_file_id = None
     rels = await session.execute(
         select(NoteRelationship).where(
-            NoteRelationship.vault_id == vault_id,
+            NoteRelationship.space_id == space_id,
             NoteRelationship.target_file_id == file_id,
         )
     )
@@ -164,12 +164,12 @@ async def unlink_deleted_file(session: AsyncSession, vault_id: str, file_id: str
 
 
 async def files_with_tag_prefix(
-    session: AsyncSession, vault_id: str, prefix: str
+    session: AsyncSession, space_id: str, prefix: str
 ) -> list[str]:
     needle = prefix.lstrip("#").lower()
     result = await session.execute(
         select(NoteTag.file_id).where(
-            NoteTag.vault_id == vault_id,
+            NoteTag.space_id == space_id,
             or_(NoteTag.tag_lower == needle, NoteTag.tag_lower.startswith(needle + "/")),
         )
     )
@@ -177,26 +177,26 @@ async def files_with_tag_prefix(
 
 
 async def file_links(
-    session: AsyncSession, vault_id: str, file_id: str
+    session: AsyncSession, space_id: str, file_id: str
 ) -> dict:
     outgoing = (
         await session.execute(
             select(NoteLink).where(
-                NoteLink.vault_id == vault_id, NoteLink.source_file_id == file_id
+                NoteLink.space_id == space_id, NoteLink.source_file_id == file_id
             )
         )
     ).scalars().all()
     backlinks = (
         await session.execute(
             select(NoteLink).where(
-                NoteLink.vault_id == vault_id, NoteLink.target_file_id == file_id
+                NoteLink.space_id == space_id, NoteLink.target_file_id == file_id
             )
         )
     ).scalars().all()
     rels_out = (
         await session.execute(
             select(NoteRelationship).where(
-                NoteRelationship.vault_id == vault_id,
+                NoteRelationship.space_id == space_id,
                 NoteRelationship.source_file_id == file_id,
             )
         )
@@ -204,7 +204,7 @@ async def file_links(
     rels_in = (
         await session.execute(
             select(NoteRelationship).where(
-                NoteRelationship.vault_id == vault_id,
+                NoteRelationship.space_id == space_id,
                 NoteRelationship.target_file_id == file_id,
             )
         )
@@ -235,11 +235,11 @@ async def file_links(
 
 
 async def followed_by(
-    session: AsyncSession, vault_id: str, file_id: str
+    session: AsyncSession, space_id: str, file_id: str
 ) -> list[str]:
     result = await session.execute(
         select(NoteRelationship.source_file_id).where(
-            NoteRelationship.vault_id == vault_id,
+            NoteRelationship.space_id == space_id,
             NoteRelationship.target_file_id == file_id,
             NoteRelationship.rel_type == "follows",
         )

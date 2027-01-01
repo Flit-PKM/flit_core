@@ -8,12 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from exceptions import NotFoundError, ValidationError
 from models.mcp_api_key import McpApiKey
 from models.mcp_refresh_token import McpRefreshToken
-from models.vault import FileSuggestion, VaultFile
+from models.space import FileSuggestion, SpaceFile
 from service.mcp_connection import _resolve_client_name
-from service.vault_files import get_file, get_owned_vault, put_file
-from service.vault_frontmatter import append_frontmatter_list_value
-from service.vault_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
-from service.vault_ulid import new_ulid
+from service.space_files import get_file, get_owned_space, put_file
+from service.space_frontmatter import append_frontmatter_list_value
+from service.space_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
+from service.space_ulid import new_ulid
 
 OPS = frozenset({"replace", "delete", "insert_after"})
 
@@ -78,7 +78,7 @@ def apply_op(text: str, op: str, line: int, expected: str, new_text: str | None)
 
 async def propose_suggestion(
     session: AsyncSession,
-    vault_id: str,
+    space_id: str,
     file_id: str,
     *,
     op: str,
@@ -94,14 +94,14 @@ async def propose_suggestion(
         if new_text is None:
             raise ValidationError("new_text is required")
         _require_single_line(new_text, "new_text")
-    row = await get_file(session, vault_id, file_id)
+    row = await get_file(session, space_id, file_id)
     lines, _nl = split_lines(decode_note_bytes(row.raw_bytes))
     current = current_expected(lines, op, line)
     if current is None or current != expected:
         raise ValidationError("expected text does not match the current line")
     suggestion = FileSuggestion(
         id=new_ulid(),
-        vault_id=vault_id,
+        space_id=space_id,
         file_id=file_id,
         op=op,
         line=line,
@@ -116,7 +116,7 @@ async def propose_suggestion(
 
 
 async def _drop_if_stale(session: AsyncSession, suggestion: FileSuggestion) -> bool:
-    row = await session.get(VaultFile, suggestion.file_id)
+    row = await session.get(SpaceFile, suggestion.file_id)
     if row is None:
         await session.delete(suggestion)
         return True
@@ -129,9 +129,9 @@ async def _drop_if_stale(session: AsyncSession, suggestion: FileSuggestion) -> b
 
 
 async def list_suggestions(
-    session: AsyncSession, vault_id: str, file_id: str | None = None
+    session: AsyncSession, space_id: str, file_id: str | None = None
 ) -> list[FileSuggestion]:
-    stmt = select(FileSuggestion).where(FileSuggestion.vault_id == vault_id)
+    stmt = select(FileSuggestion).where(FileSuggestion.space_id == space_id)
     if file_id:
         stmt = stmt.where(FileSuggestion.file_id == file_id)
     rows = list((await session.execute(stmt.order_by(FileSuggestion.created_at))).scalars().all())
@@ -179,9 +179,9 @@ async def suggestion_reads(session: AsyncSession, rows: list[FileSuggestion]) ->
     return out
 
 
-async def get_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> FileSuggestion:
+async def get_suggestion(session: AsyncSession, space_id: str, suggestion_id: str) -> FileSuggestion:
     row = await session.get(FileSuggestion, suggestion_id)
-    if row is None or row.vault_id != vault_id:
+    if row is None or row.space_id != space_id:
         raise NotFoundError("suggestion not found")
     return row
 
@@ -192,18 +192,18 @@ async def get_owned_suggestion(
     row = await session.get(FileSuggestion, suggestion_id)
     if row is None:
         raise NotFoundError("suggestion not found")
-    await get_owned_vault(session, row.vault_id, user_id)
+    await get_owned_space(session, row.space_id, user_id)
     return row
 
 
 async def accept_suggestion(
-    session: AsyncSession, vault_id: str, suggestion_id: str, *, actor: str = "user"
+    session: AsyncSession, space_id: str, suggestion_id: str, *, actor: str = "user"
 ) -> dict:
-    suggestion = await get_suggestion(session, vault_id, suggestion_id)
+    suggestion = await get_suggestion(session, space_id, suggestion_id)
     if await _drop_if_stale(session, suggestion):
         await session.flush()
         return {"status": "stale", "id": suggestion_id}
-    row = await get_file(session, vault_id, suggestion.file_id)
+    row = await get_file(session, space_id, suggestion.file_id)
     updated = apply_op(
         decode_note_bytes(row.raw_bytes),
         suggestion.op,
@@ -217,7 +217,7 @@ async def accept_suggestion(
         return {"status": "stale", "id": suggestion_id}
     written = await put_file(
         session,
-        vault_id,
+        space_id,
         row.path,
         encode_note_text(updated),
         file_id=row.id,
@@ -261,8 +261,8 @@ async def remap_pending_after_accept(
         await _drop_if_stale(session, pending)
 
 
-async def reject_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> dict:
-    suggestion = await get_suggestion(session, vault_id, suggestion_id)
+async def reject_suggestion(session: AsyncSession, space_id: str, suggestion_id: str) -> dict:
+    suggestion = await get_suggestion(session, space_id, suggestion_id)
     await session.delete(suggestion)
     await session.flush()
     return {"status": "rejected", "id": suggestion_id}
@@ -270,7 +270,7 @@ async def reject_suggestion(session: AsyncSession, vault_id: str, suggestion_id:
 
 async def apply_suggestion_now(
     session: AsyncSession,
-    vault_id: str,
+    space_id: str,
     file_id: str,
     *,
     op: str,
@@ -281,7 +281,7 @@ async def apply_suggestion_now(
 ) -> dict:
     suggestion = await propose_suggestion(
         session,
-        vault_id,
+        space_id,
         file_id,
         op=op,
         line=line,
@@ -289,4 +289,4 @@ async def apply_suggestion_now(
         new_text=new_text,
         created_by=actor,
     )
-    return await accept_suggestion(session, vault_id, suggestion.id, actor=actor)
+    return await accept_suggestion(session, space_id, suggestion.id, actor=actor)

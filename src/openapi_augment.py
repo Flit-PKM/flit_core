@@ -19,8 +19,8 @@ CORE_DESCRIPTION = """Flit PKM backend API.
 4. Call protected routes with header: `Authorization: Bearer <access_token>`.
 5. **Sliding renewal:** `POST /api/auth/refresh` with the current Bearer token issues a new login JWT (still-valid tokens only; not OAuth/MCP refresh). Replace the stored token; the previous JWT stays valid until its own `exp`.
 
-**Connected apps** use OAuth tokens from `POST /api/connect/exchange` with `scope` `read` or `apply`. Vault sync endpoints are not available yet.
-**MCP** (when enabled) accepts MCP OAuth tokens or user API keys (`flit_mcp_…`). Vault MCP tools are not registered yet.
+**Connected apps** use OAuth tokens from `POST /api/connect/exchange` with `scope` `read` or `apply`. Space sync endpoints are not available yet.
+**MCP** (when enabled) accepts MCP OAuth tokens or user API keys (`flit_mcp_…`). Space MCP tools are not registered yet.
 
 ## Getting started
 
@@ -30,8 +30,8 @@ curl -s -X POST http://localhost:8000/api/auth/login-json \\
   -H 'Content-Type: application/json' \\
   -d '{"email":"you@example.com","password":"your-password"}'
 
-# List vaults (replace TOKEN)
-curl -s http://localhost:8000/api/v1/vaults \\
+# List spaces (replace TOKEN)
+curl -s http://localhost:8000/api/v1/spaces \\
   -H "Authorization: Bearer TOKEN"
 ```
 
@@ -50,7 +50,7 @@ API_TAG_DESCRIPTIONS: dict[str, str] = {
     "users": "Superuser user administration.",
     "admin": "Superuser dashboard, newsletters, and email templates.",
     "access-codes": "Beta/access code create, list, revoke, activate.",
-    "vaults": "Owner-scoped Markdown vaults and files.",
+    "spaces": "Owner-scoped Markdown spaces and files.",
     "connect": "Request connection code and exchange for tokens.",
     "connected-apps": "Manage connected applications.",
     "oauth": "OAuth token refresh and revoke.",

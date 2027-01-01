@@ -20,6 +20,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
+    tables = set(sa.inspect(bind).get_table_names())
+    if "vault_files" not in tables:
+        return
     columns = {col["name"] for col in sa.inspect(bind).get_columns("vault_files")}
     if "pinned" in columns:
         return

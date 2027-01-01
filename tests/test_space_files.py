@@ -1,4 +1,4 @@
-"""Vault file writes, round trip, resolution, tags, rename, delete, append."""
+"""Space file writes, round trip, resolution, tags, rename, delete, append."""
 
 from __future__ import annotations
 
@@ -7,18 +7,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.password import get_password_hash
-from models.vault import NoteLink, NoteRelationship, NoteTag, SyncEvent, VaultFile
+from models.space import NoteLink, NoteRelationship, NoteTag, SyncEvent, SpaceFile
 from service.user import create_user
-from service.vault_files import (
+from service.space_files import (
     append_note,
-    create_vault,
+    create_space,
     delete_file,
     get_file,
     put_file,
     rename_file,
 )
-from service.vault_index import files_with_tag_prefix, followed_by
-from service.vault_parse import decode_note_bytes, parse_note
+from service.space_index import files_with_tag_prefix, followed_by
+from service.space_parse import decode_note_bytes, parse_note
 
 
 async def _user(session: AsyncSession, sample_user_data: dict):
@@ -44,10 +44,10 @@ ROUND_TRIP_FIXTURES = [
 @pytest.mark.asyncio
 async def test_byte_exact_round_trip(test_db_session: AsyncSession, sample_user_data: dict):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
+    space = await create_space(test_db_session, user.id, "Main")
     for i, raw in enumerate(ROUND_TRIP_FIXTURES):
-        row = await put_file(test_db_session, vault.id, f"n{i}.md", raw)
-        loaded = await get_file(test_db_session, vault.id, row.id)
+        row = await put_file(test_db_session, space.id, f"n{i}.md", raw)
+        loaded = await get_file(test_db_session, space.id, row.id)
         assert loaded.raw_bytes == raw
         assert loaded.byte_size == len(raw)
     await test_db_session.commit()
@@ -56,25 +56,25 @@ async def test_byte_exact_round_trip(test_db_session: AsyncSession, sample_user_
 @pytest.mark.asyncio
 async def test_path_unique_case_insensitive(test_db_session: AsyncSession, sample_user_data: dict):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
-    await put_file(test_db_session, vault.id, "Notes/Todo.md", b"a\n")
+    space = await create_space(test_db_session, user.id, "Main")
+    await put_file(test_db_session, space.id, "Notes/Todo.md", b"a\n")
     with pytest.raises(Exception):
-        await put_file(test_db_session, vault.id, "Notes/todo.md", b"b\n")
+        await put_file(test_db_session, space.id, "Notes/todo.md", b"b\n")
 
 
 @pytest.mark.asyncio
 async def test_link_resolution_path_stem_alias(test_db_session: AsyncSession, sample_user_data: dict):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
+    space = await create_space(test_db_session, user.id, "Main")
     target = await put_file(
         test_db_session,
-        vault.id,
+        space.id,
         "Projects/Sync Spec.md",
         b"---\naliases:\n  - Flit Sync Spec\n---\nTarget\n",
     )
     source = await put_file(
         test_db_session,
-        vault.id,
+        space.id,
         "Inbox.md",
         b"[[Projects/Sync Spec]] [[Sync Spec]] [[Flit Sync Spec]] [[Missing]]\n",
     )
@@ -95,15 +95,15 @@ async def test_unresolved_reresolves_when_target_created(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
-    source = await put_file(test_db_session, vault.id, "A.md", b"See [[Later]]\n")
+    space = await create_space(test_db_session, user.id, "Main")
+    source = await put_file(test_db_session, space.id, "A.md", b"See [[Later]]\n")
     link = (
         await test_db_session.execute(
             select(NoteLink).where(NoteLink.source_file_id == source.id)
         )
     ).scalar_one()
     assert link.target_file_id is None
-    later = await put_file(test_db_session, vault.id, "Later.md", b"here\n")
+    later = await put_file(test_db_session, space.id, "Later.md", b"here\n")
     await test_db_session.refresh(link)
     link = (
         await test_db_session.execute(
@@ -116,11 +116,11 @@ async def test_unresolved_reresolves_when_target_created(
 @pytest.mark.asyncio
 async def test_nested_tag_prefix_query(test_db_session: AsyncSession, sample_user_data: dict):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
-    a = await put_file(test_db_session, vault.id, "A.md", b"#project/flit\n")
-    b = await put_file(test_db_session, vault.id, "B.md", b"#project\n")
-    c = await put_file(test_db_session, vault.id, "C.md", b"#other\n")
-    hits = await files_with_tag_prefix(test_db_session, vault.id, "project")
+    space = await create_space(test_db_session, user.id, "Main")
+    a = await put_file(test_db_session, space.id, "A.md", b"#project/flit\n")
+    b = await put_file(test_db_session, space.id, "B.md", b"#project\n")
+    c = await put_file(test_db_session, space.id, "C.md", b"#other\n")
+    hits = await files_with_tag_prefix(test_db_session, space.id, "project")
     assert set(hits) == {a.id, b.id}
     assert c.id not in hits
     tags = (
@@ -134,16 +134,16 @@ async def test_rename_rewrites_wikilinks_and_relationships(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
-    target = await put_file(test_db_session, vault.id, "Old Name.md", b"Target\n")
+    space = await create_space(test_db_session, user.id, "Main")
+    target = await put_file(test_db_session, space.id, "Old Name.md", b"Target\n")
     source = await put_file(
         test_db_session,
-        vault.id,
+        space.id,
         "Source.md",
         b'---\nrelated:\n  - "[[Old Name]]"\n---\nSee [[Old Name]] and [[Old Name|Alias]].\n',
     )
-    await rename_file(test_db_session, vault.id, target.id, "New Name.md")
-    source = await get_file(test_db_session, vault.id, source.id)
+    await rename_file(test_db_session, space.id, target.id, "New Name.md")
+    source = await get_file(test_db_session, space.id, source.id)
     text = decode_note_bytes(source.raw_bytes)
     assert "[[New Name]]" in text
     assert "[[New Name|Alias]]" in text
@@ -157,21 +157,21 @@ async def test_delete_leaves_tombstone_and_unresolved_links(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
-    target = await put_file(test_db_session, vault.id, "Gone.md", b"x\n")
+    space = await create_space(test_db_session, user.id, "Main")
+    target = await put_file(test_db_session, space.id, "Gone.md", b"x\n")
     source = await put_file(
         test_db_session,
-        vault.id,
+        space.id,
         "Keep.md",
         b'---\nfollows:\n  - "[[Gone]]"\n---\n[[Gone]]\n',
     )
-    await delete_file(test_db_session, vault.id, target.id)
-    gone = await test_db_session.get(VaultFile, target.id)
+    await delete_file(test_db_session, space.id, target.id)
+    gone = await test_db_session.get(SpaceFile, target.id)
     assert gone is None
     events = (
         await test_db_session.execute(
             select(SyncEvent).where(
-                SyncEvent.vault_id == vault.id, SyncEvent.event_type == "delete"
+                SyncEvent.space_id == space.id, SyncEvent.event_type == "delete"
             )
         )
     ).scalars().all()
@@ -183,7 +183,7 @@ async def test_delete_leaves_tombstone_and_unresolved_links(
         )
     ).scalar_one()
     assert rel.target_file_id is None
-    keep = await get_file(test_db_session, vault.id, source.id)
+    keep = await get_file(test_db_session, space.id, source.id)
     assert b"[[Gone]]" in keep.raw_bytes
 
 
@@ -192,21 +192,21 @@ async def test_append_writes_follows_on_new_note_only(
     test_db_session: AsyncSession, sample_user_data: dict
 ):
     user = await _user(test_db_session, sample_user_data)
-    vault = await create_vault(test_db_session, user.id, "Main")
+    space = await create_space(test_db_session, user.id, "Main")
     original = await put_file(
-        test_db_session, vault.id, "Alpha.md", b"---\ntitle: Alpha\n---\nFirst\n"
+        test_db_session, space.id, "Alpha.md", b"---\ntitle: Alpha\n---\nFirst\n"
     )
     appended = await append_note(
-        test_db_session, vault.id, original.id, "Beta.md", b"Second\n"
+        test_db_session, space.id, original.id, "Beta.md", b"Second\n"
     )
     new_text = decode_note_bytes(appended.raw_bytes)
     parsed_new = parse_note(new_text)
     assert any(r.rel_type == "follows" and r.link_target == "Alpha" for r in parsed_new.relationships)
-    original_after = await get_file(test_db_session, vault.id, original.id)
+    original_after = await get_file(test_db_session, space.id, original.id)
     parsed_old = parse_note(decode_note_bytes(original_after.raw_bytes))
     assert parsed_old.relationships == []
     assert b"follows:" not in original_after.raw_bytes
-    inverse = await followed_by(test_db_session, vault.id, original.id)
+    inverse = await followed_by(test_db_session, space.id, original.id)
     assert inverse == [appended.id]
     rel = (
         await test_db_session.execute(

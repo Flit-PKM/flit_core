@@ -21,8 +21,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base
 
 
-class Vault(Base):
-    __tablename__ = "vaults"
+class Space(Base):
+    __tablename__ = "spaces"
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -39,15 +39,15 @@ class Vault(Base):
     )
 
 
-class VaultFile(Base):
-    __tablename__ = "vault_files"
+class SpaceFile(Base):
+    __tablename__ = "space_files"
     __table_args__ = (
-        UniqueConstraint("vault_id", "path_lower", name="uq_vault_files_vault_id_path_lower"),
+        UniqueConstraint("space_id", "path_lower", name="uq_space_files_space_id_path_lower"),
     )
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -80,7 +80,7 @@ class FileRevision(Base):
     __tablename__ = "file_revisions"
 
     file_id: Mapped[str] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="CASCADE"),
+        ForeignKey("space_files.id", ondelete="CASCADE"),
         primary_key=True,
     )
     rev: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -99,12 +99,12 @@ class FileRevision(Base):
 class SyncEvent(Base):
     __tablename__ = "sync_events"
     __table_args__ = (
-        UniqueConstraint("vault_id", "seq", name="uq_sync_events_vault_id_seq"),
-        Index("idx_sync_events_vault_seq", "vault_id", "seq"),
+        UniqueConstraint("space_id", "seq", name="uq_sync_events_space_id_seq"),
+        Index("idx_sync_events_space_seq", "space_id", "seq"),
     )
 
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         primary_key=True,
     )
     seq: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -125,23 +125,23 @@ class SyncEvent(Base):
 class NoteLink(Base):
     __tablename__ = "note_links"
     __table_args__ = (
-        Index("idx_note_links_target", "vault_id", "target_file_id"),
+        Index("idx_note_links_target", "space_id", "target_file_id"),
         Index("idx_note_links_source", "source_file_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         nullable=False,
     )
     source_file_id: Mapped[str] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="CASCADE"),
+        ForeignKey("space_files.id", ondelete="CASCADE"),
         nullable=False,
     )
     link_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     raw_target: Mapped[str] = mapped_column(Text, nullable=False)
     target_file_id: Mapped[str | None] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="SET NULL"),
+        ForeignKey("space_files.id", ondelete="SET NULL"),
         nullable=True,
     )
     subpath: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -153,26 +153,26 @@ class NoteRelationship(Base):
     __tablename__ = "note_relationships"
     __table_args__ = (
         UniqueConstraint(
-            "vault_id",
+            "space_id",
             "source_file_id",
             "rel_type",
             "raw_target",
             name="uq_note_relationships_source_type_target",
         ),
-        Index("idx_note_relationships_target", "vault_id", "target_file_id"),
+        Index("idx_note_relationships_target", "space_id", "target_file_id"),
     )
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         nullable=False,
     )
     source_file_id: Mapped[str] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="CASCADE"),
+        ForeignKey("space_files.id", ondelete="CASCADE"),
         nullable=False,
     )
     target_file_id: Mapped[str | None] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="SET NULL"),
+        ForeignKey("space_files.id", ondelete="SET NULL"),
         nullable=True,
     )
     rel_type: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -187,17 +187,17 @@ class NoteRelationship(Base):
 class NoteTag(Base):
     __tablename__ = "note_tags"
     __table_args__ = (
-        Index("idx_note_tags_vault_tag", "vault_id", "tag_lower"),
+        Index("idx_note_tags_space_tag", "space_id", "tag_lower"),
     )
 
     file_id: Mapped[str] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="CASCADE"),
+        ForeignKey("space_files.id", ondelete="CASCADE"),
         primary_key=True,
     )
     tag_lower: Mapped[str] = mapped_column(String(255), primary_key=True)
     origin: Mapped[str] = mapped_column(String(16), primary_key=True)
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         nullable=False,
     )
     tag: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -207,13 +207,13 @@ class FileSuggestion(Base):
     __tablename__ = "file_suggestions"
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
-    vault_id: Mapped[str] = mapped_column(
-        ForeignKey("vaults.id", ondelete="CASCADE"),
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     file_id: Mapped[str] = mapped_column(
-        ForeignKey("vault_files.id", ondelete="CASCADE"),
+        ForeignKey("space_files.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )

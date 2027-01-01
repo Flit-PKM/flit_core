@@ -43,6 +43,9 @@ async def create_mcp_api_key(
     )
     session.add(row)
     await session.flush()
+    from service.space_access import grant_default_space
+
+    await grant_default_space(session, user_id, "mcp_api_key", row.id)
     return row, plaintext
 
 
