@@ -176,6 +176,64 @@ async def files_with_tag_prefix(
     return sorted({row[0] for row in result.all()})
 
 
+async def file_links(
+    session: AsyncSession, vault_id: str, file_id: str
+) -> dict:
+    outgoing = (
+        await session.execute(
+            select(NoteLink).where(
+                NoteLink.vault_id == vault_id, NoteLink.source_file_id == file_id
+            )
+        )
+    ).scalars().all()
+    backlinks = (
+        await session.execute(
+            select(NoteLink).where(
+                NoteLink.vault_id == vault_id, NoteLink.target_file_id == file_id
+            )
+        )
+    ).scalars().all()
+    rels_out = (
+        await session.execute(
+            select(NoteRelationship).where(
+                NoteRelationship.vault_id == vault_id,
+                NoteRelationship.source_file_id == file_id,
+            )
+        )
+    ).scalars().all()
+    rels_in = (
+        await session.execute(
+            select(NoteRelationship).where(
+                NoteRelationship.vault_id == vault_id,
+                NoteRelationship.target_file_id == file_id,
+            )
+        )
+    ).scalars().all()
+    inverse = {
+        "follows": "followed_by",
+        "contradicts": "contradicted_by",
+        "supports": "supported_by",
+        "similar_to": "similar_to",
+        "references": "referenced_by",
+        "related": "related",
+    }
+    return {
+        "outgoing": list(outgoing),
+        "backlinks": list(backlinks),
+        "relationships": list(rels_out),
+        "inverse_relationships": [
+            {
+                "id": rel.id,
+                "rel_type": inverse.get(rel.rel_type, rel.rel_type),
+                "source_file_id": rel.target_file_id,
+                "target_file_id": rel.source_file_id,
+                "raw_target": rel.raw_target,
+            }
+            for rel in rels_in
+        ],
+    }
+
+
 async def followed_by(
     session: AsyncSession, vault_id: str, file_id: str
 ) -> list[str]:

@@ -1,2 +1,1 @@
-# Import registers tools on flit_mcp_router
-from flit_mcp.tools import pkm as _pkm  # noqa: F401
+# Vault MCP tools land in a later step. Auth and the MCP server stay mounted.

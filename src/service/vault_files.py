@@ -1,4 +1,4 @@
-"""Vault and Markdown file writes. Existing /v1 note routes are unchanged."""
+"""Vault and Markdown file writes."""
 
 from __future__ import annotations
 
@@ -7,11 +7,19 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import ConflictError, NotFoundError, ValidationError
-from models.vault import FileRevision, SyncEvent, Vault, VaultFile
+from models.vault import (
+    FileRevision,
+    NoteLink,
+    NoteRelationship,
+    NoteTag,
+    SyncEvent,
+    Vault,
+    VaultFile,
+)
 from service.vault_frontmatter import (
     append_frontmatter_list_value,
     replace_wikilink_targets,
@@ -71,6 +79,68 @@ async def get_vault(session: AsyncSession, vault_id: str) -> Vault:
     if vault is None:
         raise NotFoundError("vault not found")
     return vault
+
+
+async def get_owned_vault(session: AsyncSession, vault_id: str, user_id: int) -> Vault:
+    vault = await get_vault(session, vault_id)
+    if vault.user_id != user_id:
+        raise NotFoundError("vault not found")
+    return vault
+
+
+async def list_vaults(session: AsyncSession, user_id: int) -> list[Vault]:
+    result = await session.execute(
+        select(Vault).where(Vault.user_id == user_id).order_by(Vault.created_at, Vault.id)
+    )
+    return list(result.scalars().all())
+
+
+async def rename_vault(session: AsyncSession, vault_id: str, user_id: int, name: str) -> Vault:
+    vault = await get_owned_vault(session, vault_id, user_id)
+    cleaned = name.strip()
+    if not cleaned:
+        raise ValidationError("name is required")
+    vault.name = cleaned
+    await session.flush()
+    return vault
+
+
+async def delete_vault(session: AsyncSession, vault_id: str, user_id: int) -> None:
+    vault = await get_owned_vault(session, vault_id, user_id)
+    file_ids_result = await session.execute(
+        select(VaultFile.id).where(VaultFile.vault_id == vault.id)
+    )
+    file_ids = [row[0] for row in file_ids_result.all()]
+    await session.execute(delete(NoteTag).where(NoteTag.vault_id == vault.id))
+    await session.execute(delete(NoteRelationship).where(NoteRelationship.vault_id == vault.id))
+    await session.execute(delete(NoteLink).where(NoteLink.vault_id == vault.id))
+    await session.execute(delete(SyncEvent).where(SyncEvent.vault_id == vault.id))
+    if file_ids:
+        await session.execute(delete(FileRevision).where(FileRevision.file_id.in_(file_ids)))
+    await session.execute(delete(VaultFile).where(VaultFile.vault_id == vault.id))
+    await session.delete(vault)
+    await session.flush()
+
+
+async def list_files(session: AsyncSession, vault_id: str) -> list[VaultFile]:
+    result = await session.execute(
+        select(VaultFile).where(VaultFile.vault_id == vault_id).order_by(VaultFile.path)
+    )
+    return list(result.scalars().all())
+
+
+async def get_file_by_path(session: AsyncSession, vault_id: str, path: str) -> VaultFile:
+    path = normalize_vault_path(path)
+    result = await session.execute(
+        select(VaultFile).where(
+            VaultFile.vault_id == vault_id,
+            VaultFile.path_lower == path.lower(),
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        raise NotFoundError("file not found")
+    return row
 
 
 async def get_file(session: AsyncSession, vault_id: str, file_id: str) -> VaultFile:
@@ -167,6 +237,7 @@ async def put_file(
     *,
     file_id: str | None = None,
     actor: str = "user",
+    base_sha256: str | None = None,
 ) -> VaultFile:
     try:
         raw.decode("utf-8")
@@ -219,6 +290,8 @@ async def put_file(
 
     if existing.path != path:
         raise ValidationError("use rename_file to change path")
+    if base_sha256 is not None and existing.content_sha256 != base_sha256:
+        raise ConflictError("base_sha256 does not match current content")
     parent = existing.rev
     existing.rev = parent + 1
     existing.content_sha256 = digest

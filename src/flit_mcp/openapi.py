@@ -92,7 +92,7 @@ def augment_mcp_openapi(schema: dict[str, Any], app: FastAPI) -> None:
         "type": "object",
         "required": ["uri"],
         "properties": {
-            "uri": {"type": "string", "description": "Resource URI (e.g. flit://note/1)"},
+            "uri": {"type": "string", "description": "Resource URI (e.g. flit://user/profile)"},
         },
     }
 

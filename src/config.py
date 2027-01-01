@@ -145,14 +145,6 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=100, description="Database connection pool size")
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100, description="Maximum overflow connections")
 
-    # Purge: soft-deleted rows with updated_at older than this are hard-deleted
-    PURGE_SOFT_DELETED_AFTER_WEEKS: int = Field(
-        default=6,
-        ge=1,
-        le=52,
-        description="Weeks after which is_deleted rows are permanently removed",
-    )
-
     # Cloudflare Turnstile (optional; required for POST /subscriptions, POST /auth/register, POST /password-reset/request when set)
     TURNSTILE_SECRET: Optional[str] = Field(
         default=None,

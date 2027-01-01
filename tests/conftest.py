@@ -117,16 +117,6 @@ def sample_user_data() -> dict:
 
 
 @pytest.fixture
-def sample_note_data() -> dict:
-    """Sample note data for testing."""
-    return {
-        "title": "Test Note",
-        "content": "This is a test note",
-        "type": "BASE",
-    }
-
-
-@pytest.fixture
 def mcp_enabled(monkeypatch, test_db_session):
     """Enable MCP routes for a test (re-register MCP ahead of SPA mount)."""
     from starlette.routing import Mount

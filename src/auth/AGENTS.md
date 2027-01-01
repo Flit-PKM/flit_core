@@ -21,8 +21,7 @@ Login JWT, password hashing, FastAPI dependencies, typed one-shot tokens (verify
 ## Prefer / avoid
 
 - Prefer `decode_login_token_claims` over inventing another verify helper.
-- Avoid duplicate OAuth deps; sync uses `get_sync_oauth_context` / `require_sync_apply` (POST push).
-- Connected-app pairing: `read` or `apply` only. Line-edit **propose** is MCP-only; REST `/api/notes/.../edits` is list + review (login JWT or connected-app Bearer).
+- Connected-app pairing: `read` or `apply` only.
 
 ## See also
 

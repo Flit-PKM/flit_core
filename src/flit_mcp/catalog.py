@@ -129,7 +129,7 @@ async def mcp_catalog(
     group: str | None = Query(
         None,
         description=(
-            "Filter tools by category: notes."
+            "Filter tools by category."
         ),
     ),
     tag: str | None = Query(
