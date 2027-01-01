@@ -86,6 +86,8 @@ async def search_owned(
     )
     hits: list[dict] = []
     for vault in vaults:
-        hits.extend(await search_vault(session, vault.id, query))
+        for hit in await search_vault(session, vault.id, query):
+            hit["vault_name"] = vault.name
+            hits.append(hit)
     hits.sort(key=lambda item: (item["path"].lower(), item["file_id"]))
     return hits

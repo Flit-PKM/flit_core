@@ -7,6 +7,7 @@ Flit stores Markdown vaults. The old notes, categories, relationships, sync, and
 - Flit owns `.md` only. A note is its exact raw UTF-8 bytes (CRLF and BOM preserved), a vault-relative POSIX path, and `content_sha256`.
 - Each note has a permanent client-generatable ULID `file_id`. File IDs are unique across the account, so file routes do not include the vault. Renames change `path` only. Paths are unique per vault case-insensitively.
 - An account may own several vaults. A vault has a single owner. Vault and file routes are login-JWT and owner-scoped.
+- The default vault is the owner's oldest vault. Creating a note without `vault_id` uses that vault. If the owner has no vault, Flit creates one named `Notes`.
 - `pinned` is a DB flag on `vault_files`, default false. It is never written to Markdown or frontmatter.
 - Delete is permanent. The `vault_files` row is removed. A `sync_events` tombstone remains.
 - Links, tags, and typed relationships are derived indexes rebuilt on write.
@@ -34,9 +35,9 @@ All routes require a login JWT. A user only sees their own vaults.
 |--------|------|---------|
 | GET/POST | `/api/v1/vaults` | List / create |
 | PATCH/DELETE | `/api/v1/vaults/{vault_id}` | Rename / delete vault |
-| POST | `/api/v1/vaults/{vault_id}/files?path=` | Create; optional `file_id` |
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
 | GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true` |
+| POST | `/api/v1/files?path=` | Create from raw Markdown; optional `vault_id` and `file_id` |
 | GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}` and/or `{pinned}`, delete |
 | POST | `/api/v1/files/{file_id}/append?path=` | Create a note that follows this one |
 | GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
@@ -59,7 +60,7 @@ Write accepts optional `base_sha256`. A mismatch returns 409.
 | `create_note` | apply | Create a note |
 | `append_note` | apply | Create a note that follows another |
 
-`vault_id` is optional on every tool except `create_note`, which still defaults to the only vault when the account has one. There is no delete tool.
+MCP initialize `instructions` lists the user's vaults and marks the default. `create_note` takes optional `vault` as an id or exact name and otherwise uses the default vault. Search, read, and links include `vault_id` and vault name. There is no delete tool.
 
 Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 

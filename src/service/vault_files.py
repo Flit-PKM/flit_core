@@ -96,6 +96,28 @@ async def list_vaults(session: AsyncSession, user_id: int) -> list[Vault]:
     return list(result.scalars().all())
 
 
+async def default_vault(session: AsyncSession, user_id: int) -> Vault:
+    vaults = await list_vaults(session, user_id)
+    if vaults:
+        return vaults[0]
+    return await create_vault(session, user_id, "Notes")
+
+
+async def resolve_vault_ref(session: AsyncSession, user_id: int, vault: str | None) -> Vault:
+    if not vault:
+        return await default_vault(session, user_id)
+    try:
+        return await get_owned_vault(session, vault, user_id)
+    except NotFoundError:
+        pass
+    matches = [row for row in await list_vaults(session, user_id) if row.name == vault]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValidationError("vault name is ambiguous")
+    raise NotFoundError("vault not found")
+
+
 async def rename_vault(session: AsyncSession, vault_id: str, user_id: int, name: str) -> Vault:
     vault = await get_owned_vault(session, vault_id, user_id)
     cleaned = name.strip()

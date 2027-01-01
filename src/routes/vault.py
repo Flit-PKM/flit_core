@@ -32,6 +32,7 @@ from service.vault_files import (
     list_owned_files,
     list_vaults,
     put_file,
+    resolve_vault_ref,
     rename_file,
     rename_vault,
     set_pinned,
@@ -131,18 +132,18 @@ async def vaults_delete(
     await delete_vault(db, vault_id, current_user.id)
 
 
-@router.post("/vaults/{vault_id}/files", response_model=VaultFileRead, status_code=status.HTTP_201_CREATED)
+@router.post("/files", response_model=VaultFileRead, status_code=status.HTTP_201_CREATED)
 async def files_create(
-    vault_id: str,
     request: Request,
     path: str = Query(...),
+    vault_id: str | None = Query(None),
     file_id: str | None = Query(None),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    await get_owned_vault(db, vault_id, current_user.id)
+    vault = await resolve_vault_ref(db, current_user.id, vault_id)
     raw = await request.body()
-    row = await put_file(db, vault_id, path, raw, file_id=file_id)
+    row = await put_file(db, vault.id, path, raw, file_id=file_id)
     return _file_read(row)
 
 

@@ -438,6 +438,37 @@ async def test_mcp_scope_enforcement_and_auto_apply(
         )
     )
     assert created["path"] == "New.md"
+    assert created["vault_name"] == "Main"
+    named = _tool_json(
+        _tools_call(
+            test_client,
+            apply_key,
+            "create_note",
+            {"path": "Named.md", "content": "by name\n", "vault": "Main"},
+        )
+    )
+    assert named["vault_id"] == vault.id
+    read = _tool_json(_tools_call(test_client, read_key, "read", {"file_id": row.id}))
+    assert read["vault_name"] == "Main"
+    links = _tool_json(_tools_call(test_client, read_key, "links", {"file_id": row.id}))
+    assert links["vault_name"] == "Main"
+    init = test_client.post(
+        "/mcp",
+        headers=_mcp_headers(read_key),
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"},
+            },
+        },
+    ).json()
+    assert "Main" in init["result"]["instructions"]
+    assert vault.id in init["result"]["instructions"]
+    assert "(default)" in init["result"]["instructions"]
 
     denied = _tools_call(
         test_client,

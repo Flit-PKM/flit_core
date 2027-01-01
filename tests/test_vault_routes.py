@@ -90,8 +90,8 @@ async def test_file_write_read_concurrency_rename_delete_append(
     ).json()["id"]
 
     created = test_client.post(
-        f"/api/v1/vaults/{vault_id}/files",
-        params={"path": "Alpha.md"},
+        "/api/v1/files",
+        params={"path": "Alpha.md", "vault_id": vault_id},
         content=b"---\ntitle: Alpha\n---\nHello searchme\n",
         headers={**_auth(tok), "Content-Type": "text/markdown"},
     )
@@ -206,14 +206,14 @@ async def test_files_list_filters_pin_and_cross_vault_search(
         "/api/v1/vaults", json={"name": "B"}, headers=_auth(tok)
     ).json()["id"]
     a = test_client.post(
-        f"/api/v1/vaults/{vault_a}/files",
-        params={"path": "A.md"},
+        "/api/v1/files",
+        params={"path": "A.md", "vault_id": vault_a},
         content=b"---\ntags:\n  - project\n---\nsharedword\n",
         headers=_auth(tok),
     ).json()
     b = test_client.post(
-        f"/api/v1/vaults/{vault_b}/files",
-        params={"path": "B.md"},
+        "/api/v1/files",
+        params={"path": "B.md", "vault_id": vault_b},
         content=b"---\ntags:\n  - project/flit\n---\nsharedword\n",
         headers=_auth(tok),
     ).json()
@@ -250,3 +250,45 @@ async def test_files_list_filters_pin_and_cross_vault_search(
         headers=_auth(tok),
     ).json()
     assert [hit["file_id"] for hit in scoped] == [a["id"]]
+    assert scoped[0]["vault_name"] == "A"
+
+
+@pytest.mark.asyncio
+async def test_create_uses_default_vault_and_autocreates_notes(
+    test_client, test_db_session: AsyncSession
+):
+    owner = await _user(test_db_session, "default@example.com", "defaultvault")
+    tok = _login(test_client, owner.email, "testpassword123")
+
+    created = test_client.post(
+        "/api/v1/files",
+        params={"path": "First.md"},
+        content=b"hello\n",
+        headers=_auth(tok),
+    )
+    assert created.status_code == 201
+    vaults = test_client.get("/api/v1/vaults", headers=_auth(tok)).json()
+    assert len(vaults) == 1
+    assert vaults[0]["name"] == "Notes"
+    assert created.json()["vault_id"] == vaults[0]["id"]
+
+    older = test_client.post(
+        "/api/v1/vaults", json={"name": "Later"}, headers=_auth(tok)
+    ).json()["id"]
+    again = test_client.post(
+        "/api/v1/files",
+        params={"path": "Second.md"},
+        content=b"again\n",
+        headers=_auth(tok),
+    )
+    assert again.status_code == 201
+    assert again.json()["vault_id"] == vaults[0]["id"]
+    assert again.json()["vault_id"] != older
+
+    gone = test_client.post(
+        f"/api/v1/vaults/{vaults[0]['id']}/files",
+        params={"path": "Old.md"},
+        content=b"x\n",
+        headers=_auth(tok),
+    )
+    assert gone.status_code == 405

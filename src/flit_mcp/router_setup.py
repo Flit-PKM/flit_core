@@ -5,10 +5,11 @@ import logging
 from config import settings
 from database.engine import AsyncSessionFactory
 from exceptions import AuthorizationError, BusinessLogicError, ValidationError
+import fastapi_mcp_router.router as mcp_router_mod
 from fastapi_mcp_router import MCPRouter
 from fastapi_mcp_router.exceptions import MCPError
 from flit_mcp.auth.context import McpAuthContext
-from flit_mcp.auth.contextvar import mcp_auth_ctx_var
+from flit_mcp.auth.contextvar import mcp_auth_ctx_var, mcp_instructions_var
 from flit_mcp.auth.resolve import resolve_mcp_auth
 from flit_mcp.oauth.metadata import oauth_protected_resource_metadata
 from flit_mcp.rate_limit import check_mcp_rate_limit
@@ -20,6 +21,7 @@ from service.entitlement import (
     require_active_entitlement,
 )
 from service.mcp_oauth import mcp_issuer
+from service.vault_files import list_vaults
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +55,10 @@ async def _mcp_auth_validator(
                     message=ENTITLEMENT_REQUIRED_DETAIL,
                 )
             check_mcp_rate_limit(ctx.user_id)
+            vaults = await list_vaults(session, ctx.user_id)
             await session.commit()
             mcp_auth_ctx_var.set(ctx)
+            mcp_instructions_var.set(_vault_instructions(vaults))
             return ctx
         except MCPError:
             raise
@@ -64,6 +68,31 @@ async def _mcp_auth_validator(
         except Exception:
             await session.rollback()
             raise
+
+
+def _vault_instructions(vaults) -> str:
+    if not vaults:
+        return "No vaults yet. create_note creates a vault named Notes."
+    lines = ["Vaults:"]
+    for index, vault in enumerate(vaults):
+        mark = " (default)" if index == 0 else ""
+        lines.append(f"- {vault.name} ({vault.id}){mark}")
+    lines.append("create_note vault may be an id or exact name; omit it for the default.")
+    return "\n".join(lines)
+
+
+_handle_initialize = mcp_router_mod.handle_initialize
+
+
+def _handle_initialize_with_vaults(params, protocol_version, server_info=None):
+    result = _handle_initialize(params, protocol_version, server_info)
+    instructions = mcp_instructions_var.get()
+    if instructions:
+        result["instructions"] = instructions
+    return result
+
+
+mcp_router_mod.handle_initialize = _handle_initialize_with_vaults
 
 
 def _issuer_base_url() -> str | None:

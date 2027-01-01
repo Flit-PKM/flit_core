@@ -14,8 +14,10 @@ from service.vault_files import (
     get_file_by_path,
     get_owned_file,
     get_owned_vault,
+    get_vault,
     list_vaults,
     put_file,
+    resolve_vault_ref,
 )
 from service.vault_index import file_links
 from service.vault_parse import decode_note_bytes
@@ -33,16 +35,6 @@ EditOp = Literal["replace", "delete", "insert_after"]
 ReviewAction = Literal["list", "accept", "reject"]
 
 
-async def _create_vault_id(db, user_id: int, vault_id: str | None) -> str:
-    if vault_id:
-        await get_owned_vault(db, vault_id, user_id)
-        return vault_id
-    vaults = await list_vaults(db, user_id)
-    if len(vaults) == 1:
-        return vaults[0].id
-    raise ValidationError("vault_id is required when the account has more than one vault")
-
-
 async def _owned_file(db, user_id: int, file_id: str, vault_id: str | None):
     row = await get_owned_file(db, file_id, user_id)
     if vault_id and row.vault_id != vault_id:
@@ -50,10 +42,12 @@ async def _owned_file(db, user_id: int, file_id: str, vault_id: str | None):
     return row
 
 
-def _file_payload(row) -> dict[str, Any]:
+async def _file_payload(db, row) -> dict[str, Any]:
+    vault = await get_vault(db, row.vault_id)
     return {
         "file_id": row.id,
         "vault_id": row.vault_id,
+        "vault_name": vault.name,
         "path": row.path,
         "content_sha256": row.content_sha256,
         "pinned": row.pinned,
@@ -75,16 +69,16 @@ async def search(
 async def read(
     file_id: Annotated[str | None, Field(description="File ULID.")] = None,
     path: Annotated[str | None, Field(description="Vault-relative path.")] = None,
-    vault_id: Annotated[str | None, Field(description="Vault ULID. Required with path when the account has more than one vault.")] = None,
+    vault_id: Annotated[str | None, Field(description="Vault id or exact name. Path reads default to the oldest vault.")] = None,
 ) -> dict[str, Any]:
     ctx = get_current_mcp_auth()
     if not file_id and not path:
         raise ValidationError("file_id or path is required")
     async with mcp_db_session() as db:
         if file_id:
-            return _file_payload(await _owned_file(db, ctx.user_id, file_id, vault_id))
-        vid = await _create_vault_id(db, ctx.user_id, vault_id)
-        return _file_payload(await get_file_by_path(db, vid, path or ""))
+            return await _file_payload(db, await _owned_file(db, ctx.user_id, file_id, vault_id))
+        vault = await resolve_vault_ref(db, ctx.user_id, vault_id)
+        return await _file_payload(db, await get_file_by_path(db, vault.id, path or ""))
 
 
 @flit_mcp_router.tool()
@@ -95,8 +89,11 @@ async def links(
     ctx = get_current_mcp_auth()
     async with mcp_db_session() as db:
         row = await _owned_file(db, ctx.user_id, file_id, vault_id)
+        vault = await get_vault(db, row.vault_id)
         data = await file_links(db, row.vault_id, file_id)
         return {
+            "vault_id": vault.id,
+            "vault_name": vault.name,
             "outgoing": [
                 {
                     "link_kind": link.link_kind,
@@ -201,14 +198,16 @@ async def review(
 async def create_note(
     path: Annotated[str, Field(description="Vault-relative .md path.")],
     content: Annotated[str, Field(description="Raw Markdown.")],
-    vault_id: Annotated[str | None, Field(description="Vault ULID. Defaults to the only vault.")] = None,
+    vault: Annotated[str | None, Field(description="Vault id or exact name. Defaults to the oldest vault.")] = None,
 ) -> dict[str, Any]:
     ctx = get_current_mcp_auth()
     require_mcp_apply(ctx)
     async with mcp_db_session() as db:
-        vid = await _create_vault_id(db, ctx.user_id, vault_id)
-        row = await put_file(db, vid, path, content.encode("utf-8"), actor=f"{ctx.auth_method}:{ctx.user_id}")
-        return _file_payload(row)
+        target = await resolve_vault_ref(db, ctx.user_id, vault)
+        row = await put_file(
+            db, target.id, path, content.encode("utf-8"), actor=f"{ctx.auth_method}:{ctx.user_id}"
+        )
+        return await _file_payload(db, row)
 
 
 @flit_mcp_router.tool()
@@ -225,4 +224,4 @@ async def append_note(
         created = await append_note(
             db, row.vault_id, file_id, path, content.encode("utf-8"), actor=f"{ctx.auth_method}:{ctx.user_id}"
         )
-        return _file_payload(created)
+        return await _file_payload(db, created)

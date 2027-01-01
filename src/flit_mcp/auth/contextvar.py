@@ -8,6 +8,10 @@ mcp_auth_ctx_var: contextvars.ContextVar[McpAuthContext | None] = contextvars.Co
     "mcp_auth_ctx",
     default=None,
 )
+mcp_instructions_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "mcp_instructions",
+    default="",
+)
 
 
 def get_current_mcp_auth() -> McpAuthContext:

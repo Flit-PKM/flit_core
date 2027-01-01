@@ -14,6 +14,7 @@ MCP JSON-RPC server, OAuth authorization-server HTML/HTTP, API keys.
 
 - MCP tokens ≠ login JWTs (`MCP_TOKEN_TYPE` / resolve path).
 - `suggest_edit` needs propose; `apply: true`, create, append, and review accept/reject need apply. No delete tool.
+- Initialize instructions are per user and list vaults. Default vault is the oldest; create auto-makes `Notes` if none exist.
 - Browser OAuth POSTs must bind to the authorize session cookie.
 - `logo_uri` in HTML must be https or same-origin path only.
 

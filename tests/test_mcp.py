@@ -288,6 +288,7 @@ async def test_oauth_token_authenticates_mcp_post(
     )
     assert init_resp.status_code == 200
     assert init_resp.json()["result"]["serverInfo"]["name"] == "Flit Core MCP"
+    assert "instructions" in init_resp.json()["result"]
 
     tools_resp = test_client.post(
         "/mcp",

@@ -71,6 +71,7 @@ class VaultLinksRead(BaseModel):
 class VaultSearchHit(BaseModel):
     file_id: str
     vault_id: str
+    vault_name: str
     path: str
     content_sha256: str
     title: str

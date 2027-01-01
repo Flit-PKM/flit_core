@@ -44,8 +44,9 @@ def test_health_endpoint_tagged():
 def test_vault_routes_are_documented():
     schema = _fresh_schema()
     assert "/api/v1/vaults" in schema["paths"]
-    assert "/api/v1/vaults/{vault_id}/files" in schema["paths"]
+    assert "/api/v1/vaults/{vault_id}/files" not in schema["paths"]
     assert "/api/v1/files" in schema["paths"]
+    assert "post" in schema["paths"]["/api/v1/files"]
     assert "/api/v1/files/{file_id}" in schema["paths"]
     assert "/api/v1/search" in schema["paths"]
     assert "/api/notes" not in schema["paths"]
