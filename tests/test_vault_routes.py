@@ -99,24 +99,18 @@ async def test_file_write_read_concurrency_rename_delete_append(
     file_id = created.json()["id"]
     sha = created.json()["content_sha256"]
 
-    listed = test_client.get(f"/api/v1/vaults/{vault_id}/files", headers=_auth(tok))
+    listed = test_client.get("/api/v1/files", headers=_auth(tok))
     assert listed.status_code == 200
     assert listed.json()[0]["path"] == "Alpha.md"
     assert listed.json()[0]["id"] == file_id
+    assert listed.json()[0]["vault_id"] == vault_id
+    assert listed.json()[0]["pinned"] is False
 
-    by_id = test_client.get(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
-    )
+    by_id = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok))
     assert by_id.json()["content"].endswith("Hello searchme\n")
-    by_path = test_client.get(
-        f"/api/v1/vaults/{vault_id}/files",
-        params={"path": "Alpha.md"},
-        headers=_auth(tok),
-    )
-    assert by_path.json()["id"] == file_id
 
     mismatch = test_client.put(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        f"/api/v1/files/{file_id}",
         params={"base_sha256": "0" * 64},
         content=b"changed\n",
         headers=_auth(tok),
@@ -124,7 +118,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert mismatch.status_code == 409
 
     updated = test_client.put(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        f"/api/v1/files/{file_id}",
         params={"base_sha256": sha},
         content=b"---\ntitle: Alpha\n---\nHello searchme again\n",
         headers=_auth(tok),
@@ -132,7 +126,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert updated.status_code == 200
 
     renamed = test_client.patch(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}",
+        f"/api/v1/files/{file_id}",
         json={"path": "Notes/Alpha.md"},
         headers=_auth(tok),
     )
@@ -140,7 +134,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert renamed.json()["path"] == "Notes/Alpha.md"
 
     appended = test_client.post(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}/append",
+        f"/api/v1/files/{file_id}/append",
         params={"path": "Beta.md"},
         content=b"Second\n",
         headers=_auth(tok),
@@ -149,33 +143,25 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert "follows:" in appended.json()["content"]
     beta_id = appended.json()["id"]
 
-    links = test_client.get(
-        f"/api/v1/vaults/{vault_id}/links/{file_id}", headers=_auth(tok)
-    )
+    links = test_client.get(f"/api/v1/files/{file_id}/links", headers=_auth(tok))
     assert links.status_code == 200
     inverses = links.json()["inverse_relationships"]
     assert any(item["rel_type"] == "followed_by" and item["target_file_id"] == beta_id for item in inverses)
 
     search = test_client.get(
-        f"/api/v1/vaults/{vault_id}/search",
+        "/api/v1/search",
         params={"q": "searchme"},
         headers=_auth(tok),
     )
     assert search.status_code == 200
     assert any(hit["file_id"] == file_id for hit in search.json())
 
-    spy_read = test_client.get(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(spy)
-    )
+    spy_read = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(spy))
     assert spy_read.status_code == 404
 
-    deleted = test_client.delete(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
-    )
+    deleted = test_client.delete(f"/api/v1/files/{file_id}", headers=_auth(tok))
     assert deleted.status_code == 204
-    gone = test_client.get(
-        f"/api/v1/vaults/{vault_id}/files/{file_id}", headers=_auth(tok)
-    )
+    gone = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok))
     assert gone.status_code == 404
 
 
@@ -200,8 +186,67 @@ async def test_import_zip_and_unauthenticated(test_client, test_db_session: Asyn
     )
     assert r.status_code == 200
     assert r.json()["imported"] == 1
-    listed = test_client.get(f"/api/v1/vaults/{vault_id}/files", headers=_auth(tok))
+    listed = test_client.get("/api/v1/files", params={"vault_id": vault_id}, headers=_auth(tok))
     assert listed.json()[0]["path"] == "Alpha.md"
 
     anon = test_client.get("/api/v1/vaults")
     assert anon.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_files_list_filters_pin_and_cross_vault_search(
+    test_client, test_db_session: AsyncSession
+):
+    owner = await _user(test_db_session, "filters@example.com", "filters")
+    tok = _login(test_client, owner.email, "testpassword123")
+    vault_a = test_client.post(
+        "/api/v1/vaults", json={"name": "A"}, headers=_auth(tok)
+    ).json()["id"]
+    vault_b = test_client.post(
+        "/api/v1/vaults", json={"name": "B"}, headers=_auth(tok)
+    ).json()["id"]
+    a = test_client.post(
+        f"/api/v1/vaults/{vault_a}/files",
+        params={"path": "A.md"},
+        content=b"---\ntags:\n  - project\n---\nsharedword\n",
+        headers=_auth(tok),
+    ).json()
+    b = test_client.post(
+        f"/api/v1/vaults/{vault_b}/files",
+        params={"path": "B.md"},
+        content=b"---\ntags:\n  - project/flit\n---\nsharedword\n",
+        headers=_auth(tok),
+    ).json()
+
+    all_files = test_client.get("/api/v1/files", headers=_auth(tok)).json()
+    assert {row["id"] for row in all_files} == {a["id"], b["id"]}
+    assert all("vault_id" in row for row in all_files)
+
+    tagged = test_client.get("/api/v1/files", params={"tag": "project"}, headers=_auth(tok)).json()
+    assert {row["id"] for row in tagged} == {a["id"], b["id"]}
+    only_b = test_client.get(
+        "/api/v1/files", params={"vault_id": vault_b}, headers=_auth(tok)
+    ).json()
+    assert [row["id"] for row in only_b] == [b["id"]]
+
+    before = test_client.get(f"/api/v1/files/{a['id']}", headers=_auth(tok)).json()
+    pinned = test_client.patch(
+        f"/api/v1/files/{a['id']}", json={"pinned": True}, headers=_auth(tok)
+    )
+    assert pinned.status_code == 200
+    assert pinned.json()["pinned"] is True
+    assert pinned.json()["content"] == before["content"]
+    assert pinned.json()["content_sha256"] == before["content_sha256"]
+    pinned_list = test_client.get(
+        "/api/v1/files", params={"pinned": True}, headers=_auth(tok)
+    ).json()
+    assert [row["id"] for row in pinned_list] == [a["id"]]
+
+    hits = test_client.get("/api/v1/search", params={"q": "sharedword"}, headers=_auth(tok)).json()
+    assert {hit["file_id"] for hit in hits} == {a["id"], b["id"]}
+    scoped = test_client.get(
+        "/api/v1/search",
+        params={"q": "sharedword", "vault_id": vault_a},
+        headers=_auth(tok),
+    ).json()
+    assert [hit["file_id"] for hit in scoped] == [a["id"]]

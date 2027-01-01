@@ -24,10 +24,12 @@ class VaultRead(BaseModel):
 
 class VaultFileListItem(BaseModel):
     id: str
+    vault_id: str
     path: str
     content_sha256: str
     rev: int
     byte_size: int
+    pinned: bool
 
     model_config = {"from_attributes": True}
 
@@ -36,8 +38,9 @@ class VaultFileRead(VaultFileListItem):
     content: str
 
 
-class VaultFileRename(BaseModel):
-    path: str = Field(min_length=1)
+class VaultFilePatch(BaseModel):
+    path: str | None = Field(default=None, min_length=1)
+    pinned: bool | None = None
 
 
 class VaultLinkRead(BaseModel):
@@ -67,6 +70,7 @@ class VaultLinksRead(BaseModel):
 
 class VaultSearchHit(BaseModel):
     file_id: str
+    vault_id: str
     path: str
     content_sha256: str
     title: str

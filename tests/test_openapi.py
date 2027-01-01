@@ -45,6 +45,9 @@ def test_vault_routes_are_documented():
     schema = _fresh_schema()
     assert "/api/v1/vaults" in schema["paths"]
     assert "/api/v1/vaults/{vault_id}/files" in schema["paths"]
+    assert "/api/v1/files" in schema["paths"]
+    assert "/api/v1/files/{file_id}" in schema["paths"]
+    assert "/api/v1/search" in schema["paths"]
     assert "/api/notes" not in schema["paths"]
     assert "/api/sync/notes" not in schema["paths"]
 

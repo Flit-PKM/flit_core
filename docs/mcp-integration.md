@@ -12,7 +12,7 @@ When `MCP_ENABLED=true`, Flit exposes a JSON-RPC 2.0 MCP server at `POST /mcp`. 
 | `review` accept/reject, `create_note`, `append_note` | apply |
 | `suggest_edit` with `apply: true` | apply |
 
-`vault_id` is optional when the account has exactly one vault. There is no delete tool.
+`vault_id` is optional on every tool except `create_note`, which defaults to the only vault when the account has one. There is no delete tool.
 
 ## Discovery
 

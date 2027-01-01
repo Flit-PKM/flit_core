@@ -95,21 +95,20 @@ async def test_suggestion_accept_reject_stale_and_rest(
     tok = _login(test_client, user.email, "testpassword123")
 
     listed = test_client.get(
-        f"/api/v1/vaults/{vault.id}/suggestions",
-        params={"file_id": row.id},
+        f"/api/v1/files/{row.id}/suggestions",
         headers=_auth(tok),
     )
     assert listed.status_code == 200
     assert listed.json()[0]["id"] == pending.id
 
     accepted = test_client.post(
-        f"/api/v1/vaults/{vault.id}/suggestions/{pending.id}/accept",
+        f"/api/v1/suggestions/{pending.id}/accept",
         headers=_auth(tok),
     )
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "accepted"
     body = test_client.get(
-        f"/api/v1/vaults/{vault.id}/files/{row.id}", headers=_auth(tok)
+        f"/api/v1/files/{row.id}", headers=_auth(tok)
     ).json()["content"]
     assert "gamma" in body
 
@@ -125,7 +124,7 @@ async def test_suggestion_accept_reject_stale_and_rest(
     )
     await test_db_session.commit()
     rejected = test_client.post(
-        f"/api/v1/vaults/{vault.id}/suggestions/{reject_row.id}/reject",
+        f"/api/v1/suggestions/{reject_row.id}/reject",
         headers=_auth(tok),
     )
     assert rejected.json()["status"] == "rejected"
@@ -142,16 +141,16 @@ async def test_suggestion_accept_reject_stale_and_rest(
     )
     await test_db_session.commit()
     test_client.put(
-        f"/api/v1/vaults/{vault.id}/files/{row.id}",
+        f"/api/v1/files/{row.id}",
         content=b"changed\ngamma\n",
         headers=_auth(tok),
     )
     listed = test_client.get(
-        f"/api/v1/vaults/{vault.id}/suggestions", headers=_auth(tok)
+        f"/api/v1/files/{row.id}/suggestions", headers=_auth(tok)
     )
     assert listed.json() == []
     gone = test_client.post(
-        f"/api/v1/vaults/{vault.id}/suggestions/{stale.id}/accept",
+        f"/api/v1/suggestions/{stale.id}/accept",
         headers=_auth(tok),
     )
     assert gone.status_code == 404
@@ -333,8 +332,7 @@ async def test_mcp_apply_shifts_later_pending(
     assert applied["status"] == "accepted"
     tok = _login(test_client, user.email, "testpassword123")
     listed = test_client.get(
-        f"/api/v1/vaults/{vault.id}/suggestions",
-        params={"file_id": row.id},
+        f"/api/v1/files/{row.id}/suggestions",
         headers=_auth(tok),
     ).json()
     assert len(listed) == 1

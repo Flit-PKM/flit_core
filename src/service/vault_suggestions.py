@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import NotFoundError, ValidationError
 from models.vault import FileSuggestion, VaultFile
-from service.vault_files import get_file, put_file
+from service.vault_files import get_file, get_owned_vault, put_file
 from service.vault_frontmatter import append_frontmatter_list_value
 from service.vault_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
 from service.vault_ulid import new_ulid
@@ -144,6 +144,16 @@ async def get_suggestion(session: AsyncSession, vault_id: str, suggestion_id: st
     row = await session.get(FileSuggestion, suggestion_id)
     if row is None or row.vault_id != vault_id:
         raise NotFoundError("suggestion not found")
+    return row
+
+
+async def get_owned_suggestion(
+    session: AsyncSession, suggestion_id: str, user_id: int
+) -> FileSuggestion:
+    row = await session.get(FileSuggestion, suggestion_id)
+    if row is None:
+        raise NotFoundError("suggestion not found")
+    await get_owned_vault(session, row.vault_id, user_id)
     return row
 
 

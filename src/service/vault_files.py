@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import ConflictError, NotFoundError, ValidationError
@@ -131,6 +131,29 @@ async def list_files(session: AsyncSession, vault_id: str) -> list[VaultFile]:
     return list(result.scalars().all())
 
 
+async def list_owned_files(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    vault_id: str | None = None,
+    tag: str | None = None,
+    pinned: bool | None = None,
+) -> list[VaultFile]:
+    stmt = select(VaultFile).join(Vault, Vault.id == VaultFile.vault_id).where(Vault.user_id == user_id)
+    if vault_id:
+        await get_owned_vault(session, vault_id, user_id)
+        stmt = stmt.where(VaultFile.vault_id == vault_id)
+    if pinned is not None:
+        stmt = stmt.where(VaultFile.pinned == pinned)
+    if tag:
+        needle = tag.lstrip("#").lower()
+        stmt = stmt.join(NoteTag, NoteTag.file_id == VaultFile.id).where(
+            or_(NoteTag.tag_lower == needle, NoteTag.tag_lower.startswith(needle + "/"))
+        )
+    result = await session.execute(stmt.order_by(VaultFile.path, VaultFile.id).distinct())
+    return list(result.scalars().all())
+
+
 async def get_file_by_path(session: AsyncSession, vault_id: str, path: str) -> VaultFile:
     path = normalize_vault_path(path)
     result = await session.execute(
@@ -149,6 +172,14 @@ async def get_file(session: AsyncSession, vault_id: str, file_id: str) -> VaultF
     row = await session.get(VaultFile, file_id)
     if row is None or row.vault_id != vault_id:
         raise NotFoundError("file not found")
+    return row
+
+
+async def get_owned_file(session: AsyncSession, file_id: str, user_id: int) -> VaultFile:
+    row = await session.get(VaultFile, file_id)
+    if row is None:
+        raise NotFoundError("file not found")
+    await get_owned_vault(session, row.vault_id, user_id)
     return row
 
 
@@ -269,6 +300,7 @@ async def put_file(
             content_sha256=digest,
             raw_bytes=raw,
             byte_size=len(raw),
+            pinned=False,
             updated_by=actor,
             updated_at=now,
             created_at=now,
@@ -471,6 +503,15 @@ async def rename_file(
     await _rewrite_referrers(session, vault_id, row, old_path, actor)
     await reindex_file(session, row)
     await reresolve_vault(session, vault_id)
+    return row
+
+
+async def set_pinned(
+    session: AsyncSession, file_id: str, user_id: int, pinned: bool
+) -> VaultFile:
+    row = await get_owned_file(session, file_id, user_id)
+    row.pinned = pinned
+    await session.flush()
     return row
 
 

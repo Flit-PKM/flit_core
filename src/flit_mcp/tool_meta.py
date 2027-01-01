@@ -29,7 +29,7 @@ class ToolMeta:
 
 
 TOOL_META: dict[str, ToolMeta] = {
-    "search": ToolMeta("vault", ("read", "search"), "Keyword search over a vault.", "read"),
+    "search": ToolMeta("vault", ("read", "search"), "Keyword search across the owner's vaults.", "read"),
     "read": ToolMeta("vault", ("read",), "Read a note by file_id or path.", "read"),
     "links": ToolMeta("vault", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
     "suggest_edit": ToolMeta("vault", ("propose",), "Propose a single-line edit.", "propose"),

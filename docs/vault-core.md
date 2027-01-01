@@ -5,8 +5,9 @@ Flit stores Markdown vaults. The old notes, categories, relationships, sync, and
 ## Decisions
 
 - Flit owns `.md` only. A note is its exact raw UTF-8 bytes (CRLF and BOM preserved), a vault-relative POSIX path, and `content_sha256`.
-- Each note has a permanent client-generatable ULID `file_id`. Renames change `path` only. Paths are unique per vault case-insensitively.
-- An account may own several vaults. A vault has a single owner. Vault routes are login-JWT and owner-scoped.
+- Each note has a permanent client-generatable ULID `file_id`. File IDs are unique across the account, so file routes do not include the vault. Renames change `path` only. Paths are unique per vault case-insensitively.
+- An account may own several vaults. A vault has a single owner. Vault and file routes are login-JWT and owner-scoped.
+- `pinned` is a DB flag on `vault_files`, default false. It is never written to Markdown or frontmatter.
 - Delete is permanent. The `vault_files` row is removed. A `sync_events` tombstone remains.
 - Links, tags, and typed relationships are derived indexes rebuilt on write.
 - Link resolution: exact vault path, then unique filename stem, then alias.
@@ -33,16 +34,16 @@ All routes require a login JWT. A user only sees their own vaults.
 |--------|------|---------|
 | GET/POST | `/api/v1/vaults` | List / create |
 | PATCH/DELETE | `/api/v1/vaults/{vault_id}` | Rename / delete vault |
-| GET | `/api/v1/vaults/{vault_id}/files` | List files; `?path=` reads one file |
-| GET/PUT/PATCH/DELETE | `/api/v1/vaults/{vault_id}/files/{file_id}` | Read, write raw Markdown, rename, delete |
 | POST | `/api/v1/vaults/{vault_id}/files?path=` | Create; optional `file_id` |
-| POST | `/api/v1/vaults/{vault_id}/files/{file_id}/append?path=` | Create a note that follows this one |
-| GET | `/api/v1/vaults/{vault_id}/links/{file_id}` | Outgoing links, backlinks, relationships and inverses |
-| GET | `/api/v1/vaults/{vault_id}/search?q=` | Keyword search |
-| GET | `/api/v1/vaults/{vault_id}/suggestions?file_id=` | Pending suggestions; stale rows are dropped |
-| POST | `/api/v1/vaults/{vault_id}/suggestions/{id}/accept` | Apply a suggestion |
-| POST | `/api/v1/vaults/{vault_id}/suggestions/{id}/reject` | Drop a suggestion |
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
+| GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true` |
+| GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}` and/or `{pinned}`, delete |
+| POST | `/api/v1/files/{file_id}/append?path=` | Create a note that follows this one |
+| GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
+| GET | `/api/v1/files/{file_id}/suggestions` | Pending suggestions; stale rows are dropped |
+| GET | `/api/v1/search?q=` | Keyword search across vaults; optional `vault_id` |
+| POST | `/api/v1/suggestions/{id}/accept` | Apply a suggestion |
+| POST | `/api/v1/suggestions/{id}/reject` | Drop a suggestion |
 
 Write accepts optional `base_sha256`. A mismatch returns 409.
 
@@ -58,7 +59,7 @@ Write accepts optional `base_sha256`. A mismatch returns 409.
 | `create_note` | apply | Create a note |
 | `append_note` | apply | Create a note that follows another |
 
-`vault_id` defaults to the user's only vault. There is no delete tool.
+`vault_id` is optional on every tool except `create_note`, which still defaults to the only vault when the account has one. There is no delete tool.
 
 Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 
@@ -67,7 +68,7 @@ Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 | Table | Role |
 |-------|------|
 | `vaults` | ULID id, owner `user_id`, name, per-vault `last_seq` |
-| `vault_files` | Current `.md` head |
+| `vault_files` | Current `.md` head, including DB-only `pinned` |
 | `file_revisions` | Append-only snapshots |
 | `file_suggestions` | Pending line edits |
 | `note_links` | Parsed links |
