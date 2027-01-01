@@ -58,6 +58,13 @@ from models import (  # noqa: F401
     Subscription,
     Superuser,
     User,
+    FileRevision,
+    NoteLink,
+    NoteRelationship,
+    NoteTag,
+    SyncEvent,
+    Vault,
+    VaultFile,
 )
 
 target_metadata = Base.metadata

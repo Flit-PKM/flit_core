@@ -12,6 +12,7 @@ Business logic for notes, sync, billing, OAuth, MCP tokens, purge, newsletters.
 - `user_hard_delete.py` / `user_prune.py` / `purge.py` — destructive cleanup
 - `newsletter_campaign.py` — admin mailing-list sends
 - `email_template.py` — catalog + DB overrides for user transactional mail
+- `vault_*.py` — Markdown vault storage, parse/index, export ZIP import (no HTTP routes yet)
 
 ## Invariants
 
@@ -20,6 +21,7 @@ Business logic for notes, sync, billing, OAuth, MCP tokens, purge, newsletters.
 - Integrity conflicts use `begin_nested()`, not full `session.rollback()`.
 - Newsletter: do not mark SENT when every recipient delivery fails.
 - `hard_delete_user` must clear MCP tables on SQLite test DB (no CASCADE reliance).
+- Vault file delete removes the `vault_files` row and writes a `sync_events` tombstone; derived indexes are rebuilt from note bytes.
 
 ## Prefer / avoid
 

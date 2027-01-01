@@ -28,6 +28,15 @@ from models.plan_subscription import PlanSubscription
 from models.relationship import Relationship
 from models.superuser import Superuser
 from models.user import User
+from models.vault import (
+    FileRevision,
+    NoteLink,
+    NoteRelationship,
+    NoteTag,
+    SyncEvent,
+    Vault,
+    VaultFile,
+)
 
 
 async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
@@ -72,6 +81,23 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
         await db.execute(delete(NoteSearch).where(NoteSearch.note_id.in_(note_ids)))
     await db.execute(delete(Note).where(Note.user_id == user_id))
     await db.execute(delete(Category).where(Category.user_id == user_id))
+    vault_ids_result = await db.execute(select(Vault.id).where(Vault.user_id == user_id))
+    vault_ids = [row[0] for row in vault_ids_result.all()]
+    if vault_ids:
+        file_ids_result = await db.execute(
+            select(VaultFile.id).where(VaultFile.vault_id.in_(vault_ids))
+        )
+        file_ids = [row[0] for row in file_ids_result.all()]
+        await db.execute(delete(NoteTag).where(NoteTag.vault_id.in_(vault_ids)))
+        await db.execute(
+            delete(NoteRelationship).where(NoteRelationship.vault_id.in_(vault_ids))
+        )
+        await db.execute(delete(NoteLink).where(NoteLink.vault_id.in_(vault_ids)))
+        await db.execute(delete(SyncEvent).where(SyncEvent.vault_id.in_(vault_ids)))
+        if file_ids:
+            await db.execute(delete(FileRevision).where(FileRevision.file_id.in_(file_ids)))
+        await db.execute(delete(VaultFile).where(VaultFile.vault_id.in_(vault_ids)))
+        await db.execute(delete(Vault).where(Vault.id.in_(vault_ids)))
     await db.execute(delete(ConnectedApp).where(ConnectedApp.user_id == user_id))
     await db.execute(delete(PlanSubscription).where(PlanSubscription.user_id == user_id))
     await db.execute(delete(AccessCodeGrant).where(AccessCodeGrant.user_id == user_id))

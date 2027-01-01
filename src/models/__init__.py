@@ -30,3 +30,12 @@ from .mcp_oauth_authorization_code import (
 )
 from .mcp_oauth_cimd_cache import McpOAuthCimdCache
 from .mcp_oauth_registered_client import McpOAuthRegisteredClient
+from .vault import (
+    FileRevision,
+    NoteLink,
+    NoteRelationship,
+    NoteTag,
+    SyncEvent,
+    Vault,
+    VaultFile,
+)
