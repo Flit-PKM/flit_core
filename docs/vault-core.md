@@ -9,6 +9,7 @@ Flit stores Markdown vaults. The old notes, categories, relationships, sync, and
 - An account may own several vaults. A vault has a single owner. Vault and file routes are login-JWT and owner-scoped.
 - The default vault is the owner's oldest vault. Creating a note without `vault_id` uses that vault. If the owner has no vault, Flit creates one named `Notes`.
 - `pinned` is a DB flag on `vault_files`, default false. It is never written to Markdown or frontmatter.
+- `color` is a DB-only nullable hue `0-359` on `vault_files`. Null means no color. It is never written to Markdown or frontmatter. The old notes table stored color as a free-form string; this API uses an integer hue.
 - Delete is permanent. The `vault_files` row is removed. A `sync_events` tombstone remains.
 - Links, tags, and typed relationships are derived indexes rebuilt on write.
 - Link resolution: exact vault path, then unique filename stem, then alias.
@@ -38,13 +39,16 @@ All routes require a login JWT. A user only sees their own vaults.
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
 | GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true` |
 | POST | `/api/v1/files?path=` | Create from raw Markdown; optional `vault_id` and `file_id` |
-| GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}` and/or `{pinned}`, delete |
+| GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}`, `{pinned}`, and/or `{color}`, delete |
 | POST | `/api/v1/files/{file_id}/append?path=` | Create a note that follows this one |
 | GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
 | GET | `/api/v1/files/{file_id}/suggestions` | Pending suggestions; stale rows are dropped |
 | GET | `/api/v1/search?q=` | Keyword search across vaults; optional `vault_id` |
 | POST | `/api/v1/suggestions/{id}/accept` | Apply a suggestion |
 | POST | `/api/v1/suggestions/{id}/reject` | Drop a suggestion |
+| GET | `/api/v1/tags` | Tag counts; optional `vault_id` |
+| PATCH | `/api/v1/tags/{tag}` | Rename a frontmatter tag; `{name}`; optional `vault_id`. `{tag}` is a path converter so `/` is allowed |
+| DELETE | `/api/v1/tags/{tag}` | Remove a frontmatter tag; optional `vault_id` |
 
 Write accepts optional `base_sha256`. A mismatch returns 409.
 
@@ -69,7 +73,7 @@ Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 | Table | Role |
 |-------|------|
 | `vaults` | ULID id, owner `user_id`, name, per-vault `last_seq` |
-| `vault_files` | Current `.md` head, including DB-only `pinned` |
+| `vault_files` | Current `.md` head, including DB-only `pinned` and `color` |
 | `file_revisions` | Append-only snapshots |
 | `file_suggestions` | Pending line edits |
 | `note_links` | Parsed links |

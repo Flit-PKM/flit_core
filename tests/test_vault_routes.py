@@ -105,6 +105,7 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert listed.json()[0]["id"] == file_id
     assert listed.json()[0]["vault_id"] == vault_id
     assert listed.json()[0]["pinned"] is False
+    assert listed.json()[0]["color"] is None
 
     by_id = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok))
     assert by_id.json()["content"].endswith("Hello searchme\n")
@@ -292,3 +293,65 @@ async def test_create_uses_default_vault_and_autocreates_notes(
         headers=_auth(tok),
     )
     assert gone.status_code == 405
+
+
+@pytest.mark.asyncio
+async def test_color_and_tag_manager(test_client, test_db_session: AsyncSession):
+    owner = await _user(test_db_session, "tags@example.com", "tagowner")
+    other = await _user(test_db_session, "notags@example.com", "notags")
+    tok = _login(test_client, owner.email, "testpassword123")
+    spy = _login(test_client, other.email, "testpassword123")
+    created = test_client.post(
+        "/api/v1/files",
+        params={"path": "Tagged.md"},
+        content=b"---\ntitle: Keep\ntags:\n  - project/flit\n  - inbox\n---\nBody stays\n",
+        headers=_auth(tok),
+    )
+    assert created.status_code == 201
+    file_id = created.json()["id"]
+    before = created.json()["content"]
+
+    colored = test_client.patch(
+        f"/api/v1/files/{file_id}", json={"color": 120}, headers=_auth(tok)
+    )
+    assert colored.status_code == 200
+    assert colored.json()["color"] == 120
+    assert colored.json()["content"] == before
+    listed = test_client.get("/api/v1/files", headers=_auth(tok)).json()
+    assert listed[0]["color"] == 120
+    cleared = test_client.patch(
+        f"/api/v1/files/{file_id}", json={"color": None}, headers=_auth(tok)
+    )
+    assert cleared.json()["color"] is None
+    assert cleared.json()["content"] == before
+
+    tags = test_client.get("/api/v1/tags", headers=_auth(tok)).json()
+    assert {row["tag"]: row["count"] for row in tags} == {"inbox": 1, "project/flit": 1}
+    assert test_client.get("/api/v1/tags", headers=_auth(spy)).json() == []
+
+    renamed = test_client.patch(
+        "/api/v1/tags/project/flit",
+        json={"name": "work/flit"},
+        headers=_auth(tok),
+    )
+    assert renamed.status_code == 200
+    assert renamed.json() == {"tag": "work/flit", "count": 1}
+    body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()
+    assert "work/flit" in body["content"]
+    assert "project/flit" not in body["content"]
+    assert "title: Keep" in body["content"]
+    assert "Body stays" in body["content"]
+
+    merged = test_client.patch(
+        "/api/v1/tags/inbox", json={"name": "work/flit"}, headers=_auth(tok)
+    )
+    assert merged.json()["count"] == 1
+    body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()["content"]
+    assert body.count("work/flit") == 1
+
+    deleted = test_client.delete("/api/v1/tags/work/flit", headers=_auth(tok))
+    assert deleted.status_code == 204
+    assert test_client.get("/api/v1/tags", headers=_auth(tok)).json() == []
+    body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()["content"]
+    assert "work/flit" not in body
+    assert "Body stays" in body

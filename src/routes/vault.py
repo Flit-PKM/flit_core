@@ -21,20 +21,26 @@ from schemas.vault import (
     VaultSearchHit,
     VaultSuggestionRead,
     VaultSuggestionResult,
+    VaultTagCount,
+    VaultTagRename,
 )
 from service.vault_files import (
     append_note,
     create_vault,
     delete_file,
+    delete_owned_tag,
     delete_vault,
     get_owned_file,
     get_owned_vault,
     list_owned_files,
+    list_owned_tags,
     list_vaults,
     put_file,
+    rename_owned_tag,
     resolve_vault_ref,
     rename_file,
     rename_vault,
+    set_color,
     set_pinned,
 )
 from service.vault_index import file_links
@@ -60,6 +66,7 @@ def _file_read(row) -> VaultFileRead:
         rev=row.rev,
         byte_size=row.byte_size,
         pinned=row.pinned,
+        color=row.color,
         content=decode_note_bytes(row.raw_bytes),
     )
 
@@ -212,12 +219,15 @@ async def files_patch(
     db: AsyncSession = Depends(get_async_session),
 ):
     row = await get_owned_file(db, file_id, current_user.id)
-    if body.path is None and body.pinned is None:
-        raise ValidationError("path or pinned is required")
-    if body.path is not None:
-        row = await rename_file(db, row.vault_id, file_id, body.path)
-    if body.pinned is not None:
-        row = await set_pinned(db, file_id, current_user.id, body.pinned)
+    data = body.model_dump(exclude_unset=True)
+    if not data:
+        raise ValidationError("path, pinned, or color is required")
+    if "path" in data and data["path"] is not None:
+        row = await rename_file(db, row.vault_id, file_id, data["path"])
+    if "pinned" in data and data["pinned"] is not None:
+        row = await set_pinned(db, file_id, current_user.id, data["pinned"])
+    if "color" in data:
+        row = await set_color(db, file_id, current_user.id, data["color"])
     return _file_read(row)
 
 
@@ -287,6 +297,36 @@ async def suggestions_accept(
 ):
     suggestion = await get_owned_suggestion(db, suggestion_id, current_user.id)
     return await accept_suggestion(db, suggestion.vault_id, suggestion_id)
+
+
+@router.get("/tags", response_model=list[VaultTagCount])
+async def tags_list(
+    vault_id: str | None = Query(None),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    return await list_owned_tags(db, current_user.id, vault_id)
+
+
+@router.patch("/tags/{tag:path}", response_model=VaultTagCount)
+async def tags_rename(
+    tag: str,
+    body: VaultTagRename,
+    vault_id: str | None = Query(None),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    return await rename_owned_tag(db, current_user.id, tag, body.name, vault_id)
+
+
+@router.delete("/tags/{tag:path}", status_code=status.HTTP_204_NO_CONTENT)
+async def tags_delete(
+    tag: str,
+    vault_id: str | None = Query(None),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await delete_owned_tag(db, current_user.id, tag, vault_id)
 
 
 @router.post("/suggestions/{suggestion_id}/reject", response_model=VaultSuggestionResult)

@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import ConflictError, NotFoundError, ValidationError
@@ -23,15 +23,19 @@ from models.vault import (
 )
 from service.vault_frontmatter import (
     append_frontmatter_list_value,
+    remove_frontmatter_key,
     replace_wikilink_targets,
     set_frontmatter_list,
 )
 from service.vault_index import reindex_file, reresolve_vault, unlink_deleted_file
 from service.vault_parse import (
     _iter_unmasked_spans,
+    _tags_from_fm,
     decode_note_bytes,
     encode_note_text,
+    load_frontmatter,
     parse_note,
+    split_frontmatter,
     stem_of,
 )
 from service.vault_ulid import new_ulid, normalize_ulid
@@ -535,6 +539,129 @@ async def set_pinned(
     row.pinned = pinned
     await session.flush()
     return row
+
+
+async def set_color(
+    session: AsyncSession, file_id: str, user_id: int, color: int | None
+) -> VaultFile:
+    if color is not None and not 0 <= color <= 359:
+        raise ValidationError("color must be an integer hue from 0 to 359")
+    row = await get_owned_file(session, file_id, user_id)
+    row.color = color
+    await session.flush()
+    return row
+
+
+def _tag_needle(tag: str) -> str:
+    name = tag.strip().lstrip("#")
+    if not name:
+        raise ValidationError("tag is required")
+    return name.lower()
+
+
+async def list_owned_tags(
+    session: AsyncSession, user_id: int, vault_id: str | None = None
+) -> list[dict]:
+    stmt = (
+        select(func.min(NoteTag.tag), func.count(func.distinct(NoteTag.file_id)))
+        .join(Vault, Vault.id == NoteTag.vault_id)
+        .where(Vault.user_id == user_id)
+        .group_by(NoteTag.tag_lower)
+        .order_by(func.min(NoteTag.tag))
+    )
+    if vault_id:
+        await get_owned_vault(session, vault_id, user_id)
+        stmt = stmt.where(NoteTag.vault_id == vault_id)
+    rows = (await session.execute(stmt)).all()
+    return [{"tag": tag, "count": count} for tag, count in rows]
+
+
+def _rewrite_frontmatter_tag(text: str, old_lower: str, new_name: str | None) -> str | None:
+    inner, _body, _nl = split_frontmatter(text)
+    meta = load_frontmatter(inner)
+    key = "tags" if "tags" in meta else "tag" if "tag" in meta else None
+    if key is None:
+        return None
+    current = _tags_from_fm(meta)
+    if not any(tag.lower() == old_lower for tag in current):
+        return None
+    rewritten: list[str] = []
+    seen: set[str] = set()
+    for tag in current:
+        name = new_name if tag.lower() == old_lower else tag
+        if name is None:
+            continue
+        low = name.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        rewritten.append(name)
+    if not rewritten:
+        return remove_frontmatter_key(text, key)
+    return set_frontmatter_list(text, key, rewritten)
+
+
+async def _files_with_tag(
+    session: AsyncSession, user_id: int, tag: str, vault_id: str | None
+) -> list[VaultFile]:
+    needle = _tag_needle(tag)
+    stmt = (
+        select(VaultFile)
+        .join(NoteTag, NoteTag.file_id == VaultFile.id)
+        .join(Vault, Vault.id == VaultFile.vault_id)
+        .where(Vault.user_id == user_id, NoteTag.tag_lower == needle)
+        .distinct()
+    )
+    if vault_id:
+        await get_owned_vault(session, vault_id, user_id)
+        stmt = stmt.where(VaultFile.vault_id == vault_id)
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def rename_owned_tag(
+    session: AsyncSession,
+    user_id: int,
+    tag: str,
+    new_name: str,
+    vault_id: str | None = None,
+) -> dict:
+    new_name = new_name.strip().lstrip("#")
+    if not new_name:
+        raise ValidationError("name is required")
+    old_lower = _tag_needle(tag)
+    for row in await _files_with_tag(session, user_id, tag, vault_id):
+        updated = _rewrite_frontmatter_tag(decode_note_bytes(row.raw_bytes), old_lower, new_name)
+        if updated is None:
+            continue
+        await put_file(
+            session,
+            row.vault_id,
+            row.path,
+            encode_note_text(updated),
+            file_id=row.id,
+        )
+    tags = await list_owned_tags(session, user_id, vault_id)
+    for item in tags:
+        if item["tag"].lower() == new_name.lower():
+            return item
+    return {"tag": new_name, "count": 0}
+
+
+async def delete_owned_tag(
+    session: AsyncSession, user_id: int, tag: str, vault_id: str | None = None
+) -> None:
+    old_lower = _tag_needle(tag)
+    for row in await _files_with_tag(session, user_id, tag, vault_id):
+        updated = _rewrite_frontmatter_tag(decode_note_bytes(row.raw_bytes), old_lower, None)
+        if updated is None:
+            continue
+        await put_file(
+            session,
+            row.vault_id,
+            row.path,
+            encode_note_text(updated),
+            file_id=row.id,
+        )
 
 
 async def delete_file(

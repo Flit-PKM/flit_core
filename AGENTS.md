@@ -39,7 +39,7 @@ God modules (extend carefully / split when touching): `service/billing.py`, `ser
 - Connected-app OAuth access tokens require an active DB row (not JWT-only).
 - MCP CORS may reflect Origin without credentials; Bearer auth is required for data.
 - Public subscribe/unsubscribe/feedback require Turnstile.
-- Vault notes are raw UTF-8 `.md` bytes. File IDs are account-unique; per-file routes are `/api/v1/files/{file_id}`. `pinned` is DB-only. Derived links/tags/relationships rebuild on write. Delete removes the file row and leaves a `sync_events` tombstone.
+- Vault notes are raw UTF-8 `.md` bytes. File IDs are account-unique; per-file routes are `/api/v1/files/{file_id}`. `pinned` and `color` are DB-only. Derived links/tags/relationships rebuild on write. Delete removes the file row and leaves a `sync_events` tombstone.
 - MCP tiers: `read` < `propose` < `apply`. Connected-app connect exchange: `read` or `apply` only. Suggestions stay off the Markdown file until accept.
 - Existing DBs that still have `notes` / `categories` / `relationships` / `note_categories` / `note_line_edits` / `notesearch` lose those tables on `alembic upgrade head`. Import old export ZIPs into a vault.
 

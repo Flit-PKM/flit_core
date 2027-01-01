@@ -30,6 +30,7 @@ class VaultFileListItem(BaseModel):
     rev: int
     byte_size: int
     pinned: bool
+    color: int | None
 
     model_config = {"from_attributes": True}
 
@@ -41,6 +42,16 @@ class VaultFileRead(VaultFileListItem):
 class VaultFilePatch(BaseModel):
     path: str | None = Field(default=None, min_length=1)
     pinned: bool | None = None
+    color: int | None = Field(default=None, ge=0, le=359)
+
+
+class VaultTagCount(BaseModel):
+    tag: str
+    count: int
+
+
+class VaultTagRename(BaseModel):
+    name: str = Field(min_length=1)
 
 
 class VaultLinkRead(BaseModel):

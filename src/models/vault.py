@@ -62,6 +62,7 @@ class VaultFile(Base):
     raw_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    color: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_by: Mapped[str] = mapped_column(Text, nullable=False, default="user")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
