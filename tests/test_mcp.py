@@ -85,7 +85,7 @@ async def test_get_mcp_unauthenticated_returns_401_not_spa(mcp_enabled, test_cli
 
 
 @pytest.mark.asyncio
-async def test_mcp_tools_list_empty_until_vault_tools(
+async def test_mcp_tools_list_apply_scope_sees_vault_tools(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     user_data = sample_user_data.copy()
@@ -97,7 +97,16 @@ async def test_mcp_tools_list_empty_until_vault_tools(
     )
     await test_db_session.commit()
     data = _tools_list(test_client, plaintext)
-    assert data["result"]["tools"] == []
+    names = {t["name"] for t in data["result"]["tools"]}
+    assert names == {
+        "search",
+        "read",
+        "links",
+        "suggest_edit",
+        "review",
+        "create_note",
+        "append_note",
+    }
 
 
 @pytest.mark.asyncio
@@ -286,7 +295,8 @@ async def test_oauth_token_authenticates_mcp_post(
         json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     )
     assert tools_resp.status_code == 200
-    assert tools_resp.json()["result"]["tools"] == []
+    names = {t["name"] for t in tools_resp.json()["result"]["tools"]}
+    assert names == {"search", "read", "links", "review"}
 
 
 def test_openapi_includes_mcp_catalog_by_default(test_client):
@@ -296,7 +306,7 @@ def test_openapi_includes_mcp_catalog_by_default(test_client):
     schema = response.json()
     assert "/mcp/catalog" in schema["paths"]
     assert "McpJsonRpcRequest" in schema.get("components", {}).get("schemas", {})
-    assert schema.get("x-mcp-tools", []) == []
+    assert {t["name"] for t in schema.get("x-mcp-tools", [])} >= {"search", "read"}
 
 
 @pytest.mark.asyncio
@@ -316,7 +326,7 @@ async def test_mcp_catalog_endpoint(test_client, monkeypatch):
     response = test_client.get("/mcp/catalog")
     assert response.status_code == 200
     data = response.json()
-    assert data["tools"] == []
+    assert {t["name"] for t in data["tools"]} >= {"search", "read", "suggest_edit"}
     assert data["server"]["name"] == "Flit Core MCP"
     assert data["server"]["base_url"] == "http://testserver/mcp"
     assert data["resources"]

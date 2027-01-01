@@ -40,7 +40,7 @@ God modules (extend carefully / split when touching): `service/billing.py`, `ser
 - MCP CORS may reflect Origin without credentials; Bearer auth is required for data.
 - Public subscribe/unsubscribe/feedback require Turnstile.
 - Vault notes are raw UTF-8 `.md` bytes. Derived links/tags/relationships rebuild on write. Delete removes the file row and leaves a `sync_events` tombstone.
-- MCP tiers: `read` < `propose` < `apply`. Connected-app connect exchange: `read` or `apply` only. Vault MCP tools are not registered yet.
+- MCP tiers: `read` < `propose` < `apply`. Connected-app connect exchange: `read` or `apply` only. Suggestions stay off the Markdown file until accept.
 - Existing DBs that still have `notes` / `categories` / `relationships` / `note_categories` / `note_line_edits` / `notesearch` lose those tables on `alembic upgrade head`. Import old export ZIPs into a vault.
 
 ## Index

@@ -5,8 +5,8 @@ from __future__ import annotations
 from flit_mcp.auth.contextvar import mcp_auth_ctx_var
 from flit_mcp.scopes import APPLY_SCOPE, PROPOSE_SCOPE, scope_tier
 
-MCP_PROPOSE_TOOL_NAMES: frozenset[str] = frozenset()
-MCP_APPLY_TOOL_NAMES: frozenset[str] = frozenset()
+MCP_PROPOSE_TOOL_NAMES: frozenset[str] = frozenset({"suggest_edit"})
+MCP_APPLY_TOOL_NAMES: frozenset[str] = frozenset({"create_note", "append_note"})
 MCP_MUTATION_TOOL_NAMES: frozenset[str] = MCP_PROPOSE_TOOL_NAMES | MCP_APPLY_TOOL_NAMES
 MCP_WRITE_TOOL_NAMES = MCP_MUTATION_TOOL_NAMES
 

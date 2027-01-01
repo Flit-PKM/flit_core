@@ -28,7 +28,15 @@ class ToolMeta:
     examples: tuple[ToolExample, ...] = field(default_factory=tuple)
 
 
-TOOL_META: dict[str, ToolMeta] = {}
+TOOL_META: dict[str, ToolMeta] = {
+    "search": ToolMeta("vault", ("read", "search"), "Keyword search over a vault.", "read"),
+    "read": ToolMeta("vault", ("read",), "Read a note by file_id or path.", "read"),
+    "links": ToolMeta("vault", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
+    "suggest_edit": ToolMeta("vault", ("propose",), "Propose a single-line edit.", "propose"),
+    "review": ToolMeta("vault", ("read", "apply"), "List suggestions, or accept/reject with apply scope.", "read"),
+    "create_note": ToolMeta("vault", ("apply",), "Create a note.", "apply"),
+    "append_note": ToolMeta("vault", ("apply",), "Create a note that follows another.", "apply"),
+}
 
 TOOL_GROUP_ORDER: tuple[ToolCategory, ...] = ("vault",)
 

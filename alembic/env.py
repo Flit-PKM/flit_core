@@ -53,6 +53,7 @@ from models import (  # noqa: F401
     Superuser,
     User,
     FileRevision,
+    FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,

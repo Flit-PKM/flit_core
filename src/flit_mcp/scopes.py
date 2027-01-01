@@ -81,7 +81,7 @@ def scope_display_label(scope: str) -> str:
 def scope_display_description(scope: str) -> str:
     tier = scope_tier(scope)
     return {
-        READ_SCOPE: "Read access. Vault tools are not registered yet.",
-        PROPOSE_SCOPE: "Read plus propose. Vault tools are not registered yet.",
-        APPLY_SCOPE: "Read, propose, and apply. Vault tools are not registered yet.",
+        READ_SCOPE: "Search, read, links, and list suggestions.",
+        PROPOSE_SCOPE: "Read plus suggest line edits.",
+        APPLY_SCOPE: "Read, propose, create notes, and accept or reject suggestions.",
     }[tier]

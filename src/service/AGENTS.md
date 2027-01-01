@@ -4,7 +4,7 @@ Business logic for vaults, billing, OAuth, MCP tokens, newsletters.
 
 ## File map
 
-- `vault_*.py` — vault files, parse/index, search, export ZIP import
+- `vault_*.py` — vault files, parse/index, search, suggestions, export ZIP import
 - `billing.py` / `entitlement.py` — Dodo + access-code gating
 - `oauth.py` / `mcp_oauth.py` — connected-app vs MCP token issuance
 - `user_hard_delete.py` / `user_prune.py` — destructive cleanup
@@ -17,6 +17,7 @@ Business logic for vaults, billing, OAuth, MCP tokens, newsletters.
 - Newsletter: do not mark SENT when every recipient delivery fails.
 - `hard_delete_user` must clear MCP and vault tables on SQLite test DB (no CASCADE reliance).
 - Vault file delete removes the `vault_files` row and writes a `sync_events` tombstone.
+- Suggestions are pending until accept; stale expected lines are dropped on list and accept.
 
 ## Prefer / avoid
 

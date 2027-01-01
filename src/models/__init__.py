@@ -26,6 +26,7 @@ from .mcp_oauth_cimd_cache import McpOAuthCimdCache
 from .mcp_oauth_registered_client import McpOAuthRegisteredClient
 from .vault import (
     FileRevision,
+    FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,

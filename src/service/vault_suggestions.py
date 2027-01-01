@@ -1,0 +1,201 @@
+"""Pending line suggestions. Accepted markdown stays canonical until accept."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from exceptions import NotFoundError, ValidationError
+from models.vault import FileSuggestion, VaultFile
+from service.vault_files import get_file, put_file
+from service.vault_frontmatter import append_frontmatter_list_value
+from service.vault_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
+from service.vault_ulid import new_ulid
+
+OPS = frozenset({"replace", "delete", "insert_after"})
+
+
+def split_lines(text: str) -> tuple[list[str], str]:
+    nl = "\r\n" if "\r\n" in text else "\n"
+    norm = text.replace("\r\n", "\n").replace("\r", "\n")
+    return ([] if norm == "" else norm.split("\n"), nl)
+
+
+def add_relationship(text: str, rel_type: str, target: str) -> str:
+    if rel_type not in RELATIONSHIP_TYPES:
+        raise ValidationError("unknown relationship type")
+    link = target if target.startswith("[[") else f"[[{target}]]"
+    return append_frontmatter_list_value(text, rel_type, link)
+
+
+def _require_single_line(value: str, field: str) -> str:
+    if "\n" in value or "\r" in value:
+        raise ValidationError(f"{field} must be a single line")
+    return value
+
+
+def current_expected(lines: list[str], op: str, line: int) -> str | None:
+    if op == "insert_after" and line == -1:
+        return ""
+    if 0 <= line < len(lines):
+        return lines[line]
+    return None
+
+
+def apply_op(text: str, op: str, line: int, expected: str, new_text: str | None) -> str | None:
+    lines, nl = split_lines(text)
+    current = current_expected(lines, op, line)
+    if current is None or current != expected:
+        return None
+    if op == "replace":
+        lines[line] = new_text or ""
+    elif op == "delete":
+        del lines[line]
+    elif op == "insert_after":
+        lines.insert(0 if line == -1 else line + 1, new_text or "")
+    else:
+        raise ValidationError("op must be replace, delete, or insert_after")
+    return nl.join(lines)
+
+
+async def propose_suggestion(
+    session: AsyncSession,
+    vault_id: str,
+    file_id: str,
+    *,
+    op: str,
+    line: int,
+    expected: str,
+    new_text: str | None,
+    created_by: str,
+) -> FileSuggestion:
+    if op not in OPS:
+        raise ValidationError("op must be replace, delete, or insert_after")
+    _require_single_line(expected, "expected")
+    if op != "delete":
+        if new_text is None:
+            raise ValidationError("new_text is required")
+        _require_single_line(new_text, "new_text")
+    row = await get_file(session, vault_id, file_id)
+    lines, _nl = split_lines(decode_note_bytes(row.raw_bytes))
+    current = current_expected(lines, op, line)
+    if current is None or current != expected:
+        raise ValidationError("expected text does not match the current line")
+    suggestion = FileSuggestion(
+        id=new_ulid(),
+        vault_id=vault_id,
+        file_id=file_id,
+        op=op,
+        line=line,
+        expected=expected,
+        new_text=new_text,
+        base_sha256=row.content_sha256,
+        created_by=created_by,
+    )
+    session.add(suggestion)
+    await session.flush()
+    return suggestion
+
+
+async def _drop_if_stale(session: AsyncSession, suggestion: FileSuggestion) -> bool:
+    row = await session.get(VaultFile, suggestion.file_id)
+    if row is None:
+        await session.delete(suggestion)
+        return True
+    lines, _nl = split_lines(decode_note_bytes(row.raw_bytes))
+    current = current_expected(lines, suggestion.op, suggestion.line)
+    if current is None or current != suggestion.expected:
+        await session.delete(suggestion)
+        return True
+    return False
+
+
+async def list_suggestions(
+    session: AsyncSession, vault_id: str, file_id: str | None = None
+) -> list[FileSuggestion]:
+    stmt = select(FileSuggestion).where(FileSuggestion.vault_id == vault_id)
+    if file_id:
+        stmt = stmt.where(FileSuggestion.file_id == file_id)
+    rows = list((await session.execute(stmt.order_by(FileSuggestion.created_at))).scalars().all())
+    kept: list[FileSuggestion] = []
+    for suggestion in rows:
+        if not await _drop_if_stale(session, suggestion):
+            kept.append(suggestion)
+    await session.flush()
+    return kept
+
+
+async def get_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> FileSuggestion:
+    row = await session.get(FileSuggestion, suggestion_id)
+    if row is None or row.vault_id != vault_id:
+        raise NotFoundError("suggestion not found")
+    return row
+
+
+async def accept_suggestion(
+    session: AsyncSession, vault_id: str, suggestion_id: str, *, actor: str = "user"
+) -> dict:
+    suggestion = await get_suggestion(session, vault_id, suggestion_id)
+    if await _drop_if_stale(session, suggestion):
+        await session.flush()
+        return {"status": "stale", "id": suggestion_id}
+    row = await get_file(session, vault_id, suggestion.file_id)
+    updated = apply_op(
+        decode_note_bytes(row.raw_bytes),
+        suggestion.op,
+        suggestion.line,
+        suggestion.expected,
+        suggestion.new_text,
+    )
+    if updated is None:
+        await session.delete(suggestion)
+        await session.flush()
+        return {"status": "stale", "id": suggestion_id}
+    written = await put_file(
+        session,
+        vault_id,
+        row.path,
+        encode_note_text(updated),
+        file_id=row.id,
+        actor=actor,
+        base_sha256=row.content_sha256,
+    )
+    await session.delete(suggestion)
+    await session.flush()
+    return {
+        "status": "accepted",
+        "id": suggestion_id,
+        "file_id": written.id,
+        "content_sha256": written.content_sha256,
+    }
+
+
+async def reject_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> dict:
+    suggestion = await get_suggestion(session, vault_id, suggestion_id)
+    await session.delete(suggestion)
+    await session.flush()
+    return {"status": "rejected", "id": suggestion_id}
+
+
+async def apply_suggestion_now(
+    session: AsyncSession,
+    vault_id: str,
+    file_id: str,
+    *,
+    op: str,
+    line: int,
+    expected: str,
+    new_text: str | None,
+    actor: str,
+) -> dict:
+    suggestion = await propose_suggestion(
+        session,
+        vault_id,
+        file_id,
+        op=op,
+        line=line,
+        expected=expected,
+        new_text=new_text,
+        created_by=actor,
+    )
+    return await accept_suggestion(session, vault_id, suggestion.id, actor=actor)

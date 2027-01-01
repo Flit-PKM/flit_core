@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from exceptions import ConflictError, NotFoundError, ValidationError
 from models.vault import (
     FileRevision,
+    FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,
@@ -111,6 +112,7 @@ async def delete_vault(session: AsyncSession, vault_id: str, user_id: int) -> No
         select(VaultFile.id).where(VaultFile.vault_id == vault.id)
     )
     file_ids = [row[0] for row in file_ids_result.all()]
+    await session.execute(delete(FileSuggestion).where(FileSuggestion.vault_id == vault.id))
     await session.execute(delete(NoteTag).where(NoteTag.vault_id == vault.id))
     await session.execute(delete(NoteRelationship).where(NoteRelationship.vault_id == vault.id))
     await session.execute(delete(NoteLink).where(NoteLink.vault_id == vault.id))
@@ -481,6 +483,7 @@ async def delete_file(
 ) -> None:
     vault = await get_vault(session, vault_id)
     row = await get_file(session, vault_id, file_id)
+    await session.execute(delete(FileSuggestion).where(FileSuggestion.file_id == file_id))
     await unlink_deleted_file(session, vault_id, file_id)
     await _emit(
         session,

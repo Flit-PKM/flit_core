@@ -18,6 +18,8 @@ from schemas.vault import (
     VaultRelationshipRead,
     VaultRename,
     VaultSearchHit,
+    VaultSuggestionRead,
+    VaultSuggestionResult,
 )
 from service.vault_files import (
     append_note,
@@ -37,6 +39,7 @@ from service.vault_index import file_links
 from service.vault_import import import_markdown_export_zip
 from service.vault_parse import decode_note_bytes
 from service.vault_search import search_vault
+from service.vault_suggestions import accept_suggestion, list_suggestions, reject_suggestion
 
 router = APIRouter(prefix="/v1/vaults", tags=["vaults"])
 
@@ -244,6 +247,39 @@ async def vault_search(
 ):
     await get_owned_vault(db, vault_id, current_user.id)
     return await search_vault(db, vault_id, q)
+
+
+@router.get("/{vault_id}/suggestions", response_model=list[VaultSuggestionRead])
+async def suggestions_list(
+    vault_id: str,
+    file_id: str | None = Query(None),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await get_owned_vault(db, vault_id, current_user.id)
+    return await list_suggestions(db, vault_id, file_id)
+
+
+@router.post("/{vault_id}/suggestions/{suggestion_id}/accept", response_model=VaultSuggestionResult)
+async def suggestions_accept(
+    vault_id: str,
+    suggestion_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await get_owned_vault(db, vault_id, current_user.id)
+    return await accept_suggestion(db, vault_id, suggestion_id)
+
+
+@router.post("/{vault_id}/suggestions/{suggestion_id}/reject", response_model=VaultSuggestionResult)
+async def suggestions_reject(
+    vault_id: str,
+    suggestion_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    await get_owned_vault(db, vault_id, current_user.id)
+    return await reject_suggestion(db, vault_id, suggestion_id)
 
 
 @router.post("/{vault_id}/import", response_model=VaultImportResult)

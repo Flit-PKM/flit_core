@@ -13,6 +13,7 @@ Flit stores Markdown vaults. The old notes, categories, relationships, sync, and
 - Typed relationships live in frontmatter: `follows`, `contradicts`, `supports`, `similar_to`, `references`, `related`. `follows: ["[[X]]"]` means this note comes after X.
 - Tags: frontmatter `tags` and inline `#tags`. `#project` matches `#project/flit`.
 - Frontmatter patches never re-dump YAML.
+- Agent edits are `file_suggestions` until accepted. Accept writes through the normal file path. If the expected line no longer matches, the suggestion is dropped and the result is `stale`. Listing also drops stale rows.
 
 ### Follows labels in the old export
 
@@ -38,11 +39,28 @@ All routes require a login JWT. A user only sees their own vaults.
 | POST | `/api/v1/vaults/{vault_id}/files/{file_id}/append?path=` | Create a note that follows this one |
 | GET | `/api/v1/vaults/{vault_id}/links/{file_id}` | Outgoing links, backlinks, relationships and inverses |
 | GET | `/api/v1/vaults/{vault_id}/search?q=` | Keyword search |
+| GET | `/api/v1/vaults/{vault_id}/suggestions?file_id=` | Pending suggestions; stale rows are dropped |
+| POST | `/api/v1/vaults/{vault_id}/suggestions/{id}/accept` | Apply a suggestion |
+| POST | `/api/v1/vaults/{vault_id}/suggestions/{id}/reject` | Drop a suggestion |
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
 
 Write accepts optional `base_sha256`. A mismatch returns 409.
 
-Not in this layer: sync endpoints, MCP vault tools, attachments, embeddings, semantic search.
+## MCP tools
+
+| Tool | Scope | Purpose |
+|------|-------|---------|
+| `search` | read | Keyword search |
+| `read` | read | Read by `file_id` or `path` |
+| `links` | read | Links and relationships |
+| `review` | read to list; apply to accept/reject | Suggestion review |
+| `suggest_edit` | propose; `apply: true` needs apply | Propose or immediately apply a line edit |
+| `create_note` | apply | Create a note |
+| `append_note` | apply | Create a note that follows another |
+
+`vault_id` defaults to the user's only vault. There is no delete tool.
+
+Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 
 ## Schema
 
@@ -51,6 +69,7 @@ Not in this layer: sync endpoints, MCP vault tools, attachments, embeddings, sem
 | `vaults` | ULID id, owner `user_id`, name, per-vault `last_seq` |
 | `vault_files` | Current `.md` head |
 | `file_revisions` | Append-only snapshots |
+| `file_suggestions` | Pending line edits |
 | `note_links` | Parsed links |
 | `note_relationships` | Derived typed edges |
 | `note_tags` | Display tag plus `tag_lower` |

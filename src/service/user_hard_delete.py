@@ -24,6 +24,7 @@ from models.superuser import Superuser
 from models.user import User
 from models.vault import (
     FileRevision,
+    FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,
@@ -68,6 +69,7 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
             select(VaultFile.id).where(VaultFile.vault_id.in_(vault_ids))
         )
         file_ids = [row[0] for row in file_ids_result.all()]
+        await db.execute(delete(FileSuggestion).where(FileSuggestion.vault_id.in_(vault_ids)))
         await db.execute(delete(NoteTag).where(NoteTag.vault_id.in_(vault_ids)))
         await db.execute(
             delete(NoteRelationship).where(NoteRelationship.vault_id.in_(vault_ids))

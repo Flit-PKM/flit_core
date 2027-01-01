@@ -1,1 +1,1 @@
-# Vault MCP tools land in a later step. Auth and the MCP server stay mounted.
+from flit_mcp.tools import vault as _vault  # noqa: F401

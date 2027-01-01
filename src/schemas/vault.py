@@ -75,3 +75,23 @@ class VaultSearchHit(BaseModel):
 class VaultImportResult(BaseModel):
     file_ids: list[str]
     imported: int
+
+
+class VaultSuggestionRead(BaseModel):
+    id: str
+    file_id: str
+    op: str
+    line: int
+    expected: str
+    new_text: str | None
+    base_sha256: str
+    created_by: str
+
+    model_config = {"from_attributes": True}
+
+
+class VaultSuggestionResult(BaseModel):
+    status: str
+    id: str
+    file_id: str | None = None
+    content_sha256: str | None = None
