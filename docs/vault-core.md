@@ -38,9 +38,8 @@ All routes require a login JWT. A user only sees their own vaults.
 | PATCH/DELETE | `/api/v1/vaults/{vault_id}` | Rename / delete vault |
 | POST | `/api/v1/vaults/{vault_id}/import` | Import an old export ZIP |
 | GET | `/api/v1/files` | List the owner's notes; optional `vault_id`, `tag`, `pinned=true`. Ordered pinned first, then most recently updated. Items include `updated_at` and `tags` |
-| POST | `/api/v1/files?path=` | Create from raw Markdown; optional `vault_id` and `file_id` |
+| POST | `/api/v1/files?path=` | Create from raw Markdown; optional `vault_id`, `file_id`, and `follows` |
 | GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}`, `{pinned}`, and/or `{color}`, delete |
-| POST | `/api/v1/files/{file_id}/append?path=` | Create a note that follows this one |
 | GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
 | GET | `/api/v1/files/{file_id}/suggestions` | Pending suggestions; stale rows are dropped |
 | GET | `/api/v1/search?q=` | Keyword search across vaults; optional `vault_id` |
@@ -61,10 +60,13 @@ Write accepts optional `base_sha256`. A mismatch returns 409.
 | `links` | read | Links and relationships |
 | `review` | read to list; apply to accept/reject | Suggestion review |
 | `suggest_edit` | propose; `apply: true` needs apply | Propose or immediately apply a line edit |
-| `create_note` | apply | Create a note |
-| `append_note` | apply | Create a note that follows another |
+| `create_note` | apply | Create a note; optional `follows` writes `follows: ["[[target]]"]` on the new note |
 
-MCP initialize `instructions` lists the user's vaults and marks the default. `create_note` takes optional `vault` as an id or exact name and otherwise uses the default vault. Search, read, and links include `vault_id` and vault name. There is no delete tool.
+MCP initialize `instructions` lists the user's vaults, marks the default, then appends the guidance from `skills/flit/SKILL.md`. `create_note` takes optional `vault` as an id or exact name and otherwise uses the default vault. With `follows`, the new note uses the followed note's vault unless `vault` is given. Search, read, and links include `vault_id` and vault name. There is no delete tool.
+
+`POST /api/v1/files?path=` with `follows={file_id}` creates the note in the followed note's vault unless `vault_id` is given, and writes the same `follows` frontmatter.
+
+Suggestion list items are `{id, file_id, op, line, expected, new_text, base_sha256, created_by, created_by_name}`. `created_by_name` is the API key name or OAuth client name.
 
 Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 

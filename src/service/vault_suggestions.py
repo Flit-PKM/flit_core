@@ -6,7 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import NotFoundError, ValidationError
+from models.mcp_api_key import McpApiKey
+from models.mcp_refresh_token import McpRefreshToken
 from models.vault import FileSuggestion, VaultFile
+from service.mcp_connection import _resolve_client_name
 from service.vault_files import get_file, get_owned_vault, put_file
 from service.vault_frontmatter import append_frontmatter_list_value
 from service.vault_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
@@ -138,6 +141,42 @@ async def list_suggestions(
             kept.append(suggestion)
     await session.flush()
     return kept
+
+
+async def created_by_name(session: AsyncSession, created_by: str) -> str | None:
+    method, _, ident = created_by.partition(":")
+    if not ident.isdigit():
+        return None
+    if method == "mcp_api_key":
+        row = await session.get(McpApiKey, int(ident))
+        return row.name if row else None
+    if method == "mcp_oauth":
+        row = await session.get(McpRefreshToken, int(ident))
+        if row is None:
+            return None
+        return await _resolve_client_name(
+            session, client_id=row.client_id, client_name=row.client_name
+        )
+    return None
+
+
+async def suggestion_reads(session: AsyncSession, rows: list[FileSuggestion]) -> list[dict]:
+    out = []
+    for row in rows:
+        out.append(
+            {
+                "id": row.id,
+                "file_id": row.file_id,
+                "op": row.op,
+                "line": row.line,
+                "expected": row.expected,
+                "new_text": row.new_text,
+                "base_sha256": row.base_sha256,
+                "created_by": row.created_by,
+                "created_by_name": await created_by_name(session, row.created_by),
+            }
+        )
+    return out
 
 
 async def get_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> FileSuggestion:

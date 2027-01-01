@@ -9,10 +9,10 @@ When `MCP_ENABLED=true`, Flit exposes a JSON-RPC 2.0 MCP server at `POST /mcp`. 
 | `search`, `read`, `links` | read |
 | `review` list | read |
 | `suggest_edit` | propose |
-| `review` accept/reject, `create_note`, `append_note` | apply |
+| `review` accept/reject, `create_note` | apply |
 | `suggest_edit` with `apply: true` | apply |
 
-Initialize `instructions` lists the user's vaults and marks the default (oldest vault). `create_note` accepts optional `vault` as an id or exact name. Search, read, and links include the vault name. There is no delete tool.
+Initialize `instructions` lists the user's vaults, marks the default (oldest vault), then appends the guidance from `skills/flit/SKILL.md`. `create_note` accepts optional `vault` as an id or exact name, and optional `follows` as a note id. Search, read, and links include the vault name. There is no delete tool.
 
 ## Discovery
 

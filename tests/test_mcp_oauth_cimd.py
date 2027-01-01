@@ -316,7 +316,7 @@ async def test_validate_mcp_token_accepts_canonical_aud(test_db_session, monkeyp
 
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "http://testserver")
     result = await validate_mcp_access_token(test_db_session, token)
-    assert result == (1, "read")
+    assert result == (1, "read", None)
 
 
 @pytest.mark.asyncio
@@ -353,4 +353,4 @@ async def test_validate_mcp_token_accepts_localhost_alias_aud(
     await test_db_session.flush()
 
     result = await validate_mcp_access_token(test_db_session, token)
-    assert result == (1, "read")
+    assert result == (1, "read", None)

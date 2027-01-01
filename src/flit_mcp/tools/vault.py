@@ -29,6 +29,7 @@ from service.vault_suggestions import (
     list_suggestions,
     propose_suggestion,
     reject_suggestion,
+    suggestion_reads,
 )
 
 EditOp = Literal["replace", "delete", "insert_after"]
@@ -135,7 +136,7 @@ async def suggest_edit(
     require_mcp_propose(ctx)
     if apply and not ctx.allows_apply():
         raise AuthorizationError("apply=true requires apply scope.")
-    actor = f"{ctx.auth_method}:{ctx.user_id}"
+    actor = _actor(ctx)
     async with mcp_db_session() as db:
         row = await _owned_file(db, ctx.user_id, file_id, vault_id)
         if apply:
@@ -170,28 +171,21 @@ async def review(
                 rows = []
                 for vault in vaults:
                     rows.extend(await list_suggestions(db, vault.id, None))
-            return {
-                "suggestions": [
-                    {
-                        "id": row.id,
-                        "file_id": row.file_id,
-                        "op": row.op,
-                        "line": row.line,
-                        "expected": row.expected,
-                        "new_text": row.new_text,
-                    }
-                    for row in rows
-                ]
-            }
+            return {"suggestions": await suggestion_reads(db, rows)}
         require_mcp_apply(ctx)
         if not suggestion_id:
             raise ValidationError("suggestion_id is required")
         suggestion = await get_owned_suggestion(db, suggestion_id, ctx.user_id)
         if action == "accept":
             return await accept_suggestion(
-                db, suggestion.vault_id, suggestion_id, actor=f"{ctx.auth_method}:{ctx.user_id}"
+                db, suggestion.vault_id, suggestion_id, actor=_actor(ctx)
             )
         return await reject_suggestion(db, suggestion.vault_id, suggestion_id)
+
+
+def _actor(ctx) -> str:
+    ident = ctx.credential_id or str(ctx.user_id)
+    return f"{ctx.auth_method}:{ident}"
 
 
 @flit_mcp_router.tool()
@@ -199,29 +193,26 @@ async def create_note(
     path: Annotated[str, Field(description="Vault-relative .md path.")],
     content: Annotated[str, Field(description="Raw Markdown.")],
     vault: Annotated[str | None, Field(description="Vault id or exact name. Defaults to the oldest vault.")] = None,
+    follows: Annotated[str | None, Field(description="Existing note id this new note follows.")] = None,
 ) -> dict[str, Any]:
     ctx = get_current_mcp_auth()
     require_mcp_apply(ctx)
+    actor = _actor(ctx)
     async with mcp_db_session() as db:
-        target = await resolve_vault_ref(db, ctx.user_id, vault)
-        row = await put_file(
-            db, target.id, path, content.encode("utf-8"), actor=f"{ctx.auth_method}:{ctx.user_id}"
-        )
+        if follows:
+            followed = await _owned_file(db, ctx.user_id, follows, None)
+            if vault:
+                target = await resolve_vault_ref(db, ctx.user_id, vault)
+                if target.id != followed.vault_id:
+                    raise ValidationError("follows must be in the same vault")
+            else:
+                target = await get_owned_vault(db, followed.vault_id, ctx.user_id)
+            row = await append_note(
+                db, target.id, follows, path, content.encode("utf-8"), actor=actor
+            )
+        else:
+            target = await resolve_vault_ref(db, ctx.user_id, vault)
+            row = await put_file(
+                db, target.id, path, content.encode("utf-8"), actor=actor
+            )
         return await _file_payload(db, row)
-
-
-@flit_mcp_router.tool()
-async def append_note(
-    file_id: Annotated[str, Field(description="Existing note to follow.")],
-    path: Annotated[str, Field(description="Path for the new note.")],
-    content: Annotated[str, Field(description="Raw Markdown for the new note.")] = "",
-    vault_id: Annotated[str | None, Field(description="Optional vault ULID check.")] = None,
-) -> dict[str, Any]:
-    ctx = get_current_mcp_auth()
-    require_mcp_apply(ctx)
-    async with mcp_db_session() as db:
-        row = await _owned_file(db, ctx.user_id, file_id, vault_id)
-        created = await append_note(
-            db, row.vault_id, file_id, path, content.encode("utf-8"), actor=f"{ctx.auth_method}:{ctx.user_id}"
-        )
-        return await _file_payload(db, created)

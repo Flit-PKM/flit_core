@@ -4,7 +4,7 @@ MCP JSON-RPC server, OAuth authorization-server HTML/HTTP, API keys.
 
 ## File map
 
-- `tools/vault.py` — search, read, links, suggest_edit, review, create_note, append_note
+- `tools/vault.py` — search, read, links, suggest_edit, review, create_note
 - `oauth/` — authorize/consent/token, CIMD, DCR, HTML
 - `auth/` — resolve MCP Bearer/API key; `require_mcp_propose` / `require_mcp_apply`
 - `rate_limit.py` — process-local sliding window
@@ -13,8 +13,8 @@ MCP JSON-RPC server, OAuth authorization-server HTML/HTTP, API keys.
 ## Invariants
 
 - MCP tokens ≠ login JWTs (`MCP_TOKEN_TYPE` / resolve path).
-- `suggest_edit` needs propose; `apply: true`, create, append, and review accept/reject need apply. No delete tool.
-- Initialize instructions are per user and list vaults. Default vault is the oldest; create auto-makes `Notes` if none exist.
+- `suggest_edit` needs propose; `apply: true`, create, and review accept/reject need apply. No delete tool.
+- Initialize instructions are per user: vault list, then guidance loaded from `skills/flit/SKILL.md`. Default vault is the oldest; create auto-makes `Notes` if none exist.
 - Browser OAuth POSTs must bind to the authorize session cookie.
 - `logo_uri` in HTML must be https or same-origin path only.
 

@@ -507,7 +507,7 @@ async def _find_active_mcp_access_row(
 async def validate_mcp_access_token(
     session: AsyncSession,
     token: str,
-) -> tuple[int, str] | None:
+) -> tuple[int, str, int | None] | None:
     expected_aud = canonical_mcp_resource()
     try:
         payload = jose_jwt.decode(
@@ -570,4 +570,4 @@ async def validate_mcp_access_token(
             row.scopes,
         )
         return None
-    return row.user_id, row.scopes
+    return row.user_id, row.scopes, row.refresh_token_id

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from config import settings
 from database.engine import AsyncSessionFactory
@@ -70,15 +71,28 @@ async def _mcp_auth_validator(
             raise
 
 
+def _skill_guidance() -> str:
+    text = (Path(__file__).resolve().parents[2] / "skills" / "flit" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            text = text[end + 4 :]
+    return text.strip()
+
+
 def _vault_instructions(vaults) -> str:
     if not vaults:
-        return "No vaults yet. create_note creates a vault named Notes."
-    lines = ["Vaults:"]
-    for index, vault in enumerate(vaults):
-        mark = " (default)" if index == 0 else ""
-        lines.append(f"- {vault.name} ({vault.id}){mark}")
-    lines.append("create_note vault may be an id or exact name; omit it for the default.")
-    return "\n".join(lines)
+        head = "No vaults yet. create_note creates a vault named Notes."
+    else:
+        lines = ["Vaults:"]
+        for index, vault in enumerate(vaults):
+            mark = " (default)" if index == 0 else ""
+            lines.append(f"- {vault.name} ({vault.id}){mark}")
+        lines.append("create_note vault may be an id or exact name; omit it for the default.")
+        head = "\n".join(lines)
+    return f"{head}\n\n{_skill_guidance()}"
 
 
 _handle_initialize = mcp_router_mod.handle_initialize

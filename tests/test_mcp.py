@@ -105,7 +105,6 @@ async def test_mcp_tools_list_apply_scope_sees_vault_tools(
         "suggest_edit",
         "review",
         "create_note",
-        "append_note",
     }
 
 

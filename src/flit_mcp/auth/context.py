@@ -14,6 +14,7 @@ class McpAuthContext:
     user_id: int
     scopes_raw: str
     auth_method: McpAuthMethod
+    credential_id: str | None = None
 
     @property
     def scopes(self) -> set[str]:

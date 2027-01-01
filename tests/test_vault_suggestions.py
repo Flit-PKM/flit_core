@@ -396,6 +396,12 @@ async def test_mcp_scope_enforcement_and_auto_apply(
         )
     )
     assert proposed["status"] == "pending"
+    tok = _login(test_client, user.email, "testpassword123")
+    named = test_client.get(
+        f"/api/v1/files/{row.id}/suggestions",
+        headers=_auth(tok),
+    ).json()
+    assert named[0]["created_by_name"] == "propose"
 
     apply_blocked = _tools_call(
         test_client,
@@ -448,6 +454,16 @@ async def test_mcp_scope_enforcement_and_auto_apply(
         )
     )
     assert named["vault_id"] == vault.id
+    followed = _tool_json(
+        _tools_call(
+            test_client,
+            apply_key,
+            "create_note",
+            {"path": "Follow.md", "content": "next\n", "follows": named["file_id"]},
+        )
+    )
+    assert "follows:" in followed["content"]
+    assert followed["vault_id"] == vault.id
     read = _tool_json(_tools_call(test_client, read_key, "read", {"file_id": row.id}))
     assert read["vault_name"] == "Main"
     links = _tool_json(_tools_call(test_client, read_key, "links", {"file_id": row.id}))
@@ -469,6 +485,7 @@ async def test_mcp_scope_enforcement_and_auto_apply(
     assert "Main" in init["result"]["instructions"]
     assert vault.id in init["result"]["instructions"]
     assert "(default)" in init["result"]["instructions"]
+    assert "Search again before writing" in init["result"]["instructions"]
 
     denied = _tools_call(
         test_client,

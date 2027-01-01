@@ -53,6 +53,7 @@ from service.vault_suggestions import (
     get_owned_suggestion,
     list_suggestions,
     reject_suggestion,
+    suggestion_reads,
 )
 
 router = APIRouter(prefix="/v1", tags=["vaults"])
@@ -153,12 +154,23 @@ async def files_create(
     path: str = Query(...),
     vault_id: str | None = Query(None),
     file_id: str | None = Query(None),
+    follows: str | None = Query(None),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    vault = await resolve_vault_ref(db, current_user.id, vault_id)
     raw = await request.body()
-    row = await put_file(db, vault.id, path, raw, file_id=file_id)
+    if follows:
+        followed = await get_owned_file(db, follows, current_user.id)
+        if vault_id:
+            vault = await resolve_vault_ref(db, current_user.id, vault_id)
+            if vault.id != followed.vault_id:
+                raise ValidationError("follows must be in the same vault")
+        else:
+            vault = await get_owned_vault(db, followed.vault_id, current_user.id)
+        row = await append_note(db, vault.id, follows, path, raw or None, file_id=file_id)
+    else:
+        vault = await resolve_vault_ref(db, current_user.id, vault_id)
+        row = await put_file(db, vault.id, path, raw, file_id=file_id)
     return await _file_read(db, row)
 
 
@@ -250,24 +262,6 @@ async def files_delete(
     await delete_file(db, row.vault_id, file_id)
 
 
-@router.post(
-    "/files/{file_id}/append",
-    response_model=VaultFileRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def files_append(
-    file_id: str,
-    request: Request,
-    path: str = Query(...),
-    current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_async_session),
-):
-    row = await get_owned_file(db, file_id, current_user.id)
-    raw = await request.body()
-    created = await append_note(db, row.vault_id, file_id, path, raw or None)
-    return await _file_read(db, created)
-
-
 @router.get("/files/{file_id}/links", response_model=VaultLinksRead)
 async def links_read(
     file_id: str,
@@ -285,7 +279,7 @@ async def suggestions_list(
     db: AsyncSession = Depends(get_async_session),
 ):
     row = await get_owned_file(db, file_id, current_user.id)
-    return await list_suggestions(db, row.vault_id, file_id)
+    return await suggestion_reads(db, await list_suggestions(db, row.vault_id, file_id))
 
 
 @router.get("/search", response_model=list[VaultSearchHit])

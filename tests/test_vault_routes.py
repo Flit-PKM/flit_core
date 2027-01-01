@@ -136,13 +136,22 @@ async def test_file_write_read_concurrency_rename_delete_append(
     assert renamed.status_code == 200
     assert renamed.json()["path"] == "Notes/Alpha.md"
 
-    appended = test_client.post(
+    gone = test_client.post(
         f"/api/v1/files/{file_id}/append",
-        params={"path": "Beta.md"},
+        params={"path": "Gone.md"},
+        content=b"x\n",
+        headers=_auth(tok),
+    )
+    assert gone.status_code == 405
+
+    appended = test_client.post(
+        "/api/v1/files",
+        params={"path": "Beta.md", "follows": file_id},
         content=b"Second\n",
         headers=_auth(tok),
     )
     assert appended.status_code == 201
+    assert appended.json()["vault_id"] == vault_id
     assert "follows:" in appended.json()["content"]
     beta_id = appended.json()["id"]
 

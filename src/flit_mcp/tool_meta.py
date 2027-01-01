@@ -34,8 +34,7 @@ TOOL_META: dict[str, ToolMeta] = {
     "links": ToolMeta("vault", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
     "suggest_edit": ToolMeta("vault", ("propose",), "Propose a single-line edit.", "propose"),
     "review": ToolMeta("vault", ("read", "apply"), "List suggestions, or accept/reject with apply scope.", "read"),
-    "create_note": ToolMeta("vault", ("apply",), "Create a note.", "apply"),
-    "append_note": ToolMeta("vault", ("apply",), "Create a note that follows another.", "apply"),
+    "create_note": ToolMeta("vault", ("apply",), "Create a note, optionally following another.", "apply"),
 }
 
 TOOL_GROUP_ORDER: tuple[ToolCategory, ...] = ("vault",)

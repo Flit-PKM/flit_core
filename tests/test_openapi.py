@@ -48,6 +48,7 @@ def test_vault_routes_are_documented():
     assert "/api/v1/files" in schema["paths"]
     assert "post" in schema["paths"]["/api/v1/files"]
     assert "/api/v1/files/{file_id}" in schema["paths"]
+    assert "/api/v1/files/{file_id}/append" not in schema["paths"]
     assert "/api/v1/search" in schema["paths"]
     assert "/api/v1/tags" in schema["paths"]
     assert "/api/notes" not in schema["paths"]

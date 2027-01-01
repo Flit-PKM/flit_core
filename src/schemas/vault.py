@@ -104,6 +104,7 @@ class VaultSuggestionRead(BaseModel):
     new_text: str | None
     base_sha256: str
     created_by: str
+    created_by_name: str | None = None
 
     model_config = {"from_attributes": True}
 
