@@ -11,8 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth.password import get_password_hash
 from service.mcp_api_key import create_mcp_api_key
 from service.user import create_user
-from service.vault_files import create_vault, put_file
-from service.vault_suggestions import add_relationship, propose_suggestion
+from service.vault_files import create_vault, get_file, put_file
+from service.vault_parse import decode_note_bytes
+from service.vault_suggestions import (
+    accept_suggestion,
+    add_relationship,
+    list_suggestions,
+    propose_suggestion,
+)
 
 
 def _login(test_client, email: str, password: str) -> str:
@@ -149,6 +155,192 @@ async def test_suggestion_accept_reject_stale_and_rest(
         headers=_auth(tok),
     )
     assert gone.status_code == 404
+
+
+async def _pending(session, vault_id, file_id, **kwargs):
+    return await propose_suggestion(
+        session, vault_id, file_id, created_by="test", **kwargs
+    )
+
+
+@pytest.mark.asyncio
+async def test_accept_insert_shifts_later_pending(test_db_session: AsyncSession):
+    user = await _owner(test_db_session, "shift-insert@example.com")
+    vault = await create_vault(test_db_session, user.id, "Main")
+    row = await put_file(test_db_session, vault.id, "Note.md", b"alpha\nbeta\ngamma\n")
+    insert = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="insert_after",
+        line=0,
+        expected="alpha",
+        new_text="inserted",
+    )
+    later = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=2,
+        expected="gamma",
+        new_text="GAMMA",
+    )
+    earlier = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=0,
+        expected="alpha",
+        new_text="ALPHA",
+    )
+    result = await accept_suggestion(test_db_session, vault.id, insert.id)
+    assert result["status"] == "accepted"
+    kept = {s.id: s for s in await list_suggestions(test_db_session, vault.id, row.id)}
+    assert kept[later.id].line == 3
+    assert kept[later.id].base_sha256 == result["content_sha256"]
+    assert kept[earlier.id].line == 0
+    accepted = await accept_suggestion(test_db_session, vault.id, later.id)
+    assert accepted["status"] == "accepted"
+
+
+@pytest.mark.asyncio
+async def test_accept_delete_shifts_later_and_drops_same_line(test_db_session: AsyncSession):
+    user = await _owner(test_db_session, "shift-delete@example.com")
+    vault = await create_vault(test_db_session, user.id, "Main")
+    row = await put_file(test_db_session, vault.id, "Note.md", b"alpha\nbeta\ngamma\n")
+    delete = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="delete",
+        line=1,
+        expected="beta",
+        new_text=None,
+    )
+    same = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=1,
+        expected="beta",
+        new_text="BETA",
+    )
+    later = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=2,
+        expected="gamma",
+        new_text="GAMMA",
+    )
+    earlier = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=0,
+        expected="alpha",
+        new_text="ALPHA",
+    )
+    result = await accept_suggestion(test_db_session, vault.id, delete.id)
+    assert result["status"] == "accepted"
+    kept = {s.id: s for s in await list_suggestions(test_db_session, vault.id, row.id)}
+    assert same.id not in kept
+    assert kept[later.id].line == 1
+    assert kept[earlier.id].line == 0
+    assert (await accept_suggestion(test_db_session, vault.id, later.id))["status"] == "accepted"
+    assert (await accept_suggestion(test_db_session, vault.id, earlier.id))["status"] == "accepted"
+
+
+@pytest.mark.asyncio
+async def test_chain_of_accepts_keeps_pending_aligned(test_db_session: AsyncSession):
+    user = await _owner(test_db_session, "shift-chain@example.com")
+    vault = await create_vault(test_db_session, user.id, "Main")
+    row = await put_file(test_db_session, vault.id, "Note.md", b"a\nb\nc\nd\n")
+    first = await _pending(
+        test_db_session, vault.id, row.id, op="replace", line=0, expected="a", new_text="A"
+    )
+    insert = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="insert_after",
+        line=1,
+        expected="b",
+        new_text="X",
+    )
+    delete = await _pending(
+        test_db_session, vault.id, row.id, op="delete", line=2, expected="c", new_text=None
+    )
+    last = await _pending(
+        test_db_session, vault.id, row.id, op="replace", line=3, expected="d", new_text="D"
+    )
+    assert (await accept_suggestion(test_db_session, vault.id, insert.id))["status"] == "accepted"
+    kept = {s.id: s for s in await list_suggestions(test_db_session, vault.id, row.id)}
+    assert kept[first.id].line == 0
+    assert kept[delete.id].line == 3
+    assert kept[last.id].line == 4
+    assert (await accept_suggestion(test_db_session, vault.id, delete.id))["status"] == "accepted"
+    kept = {s.id: s for s in await list_suggestions(test_db_session, vault.id, row.id)}
+    assert kept[first.id].line == 0
+    assert kept[last.id].line == 3
+    assert (await accept_suggestion(test_db_session, vault.id, first.id))["status"] == "accepted"
+    assert (await accept_suggestion(test_db_session, vault.id, last.id))["status"] == "accepted"
+    text = decode_note_bytes((await get_file(test_db_session, vault.id, row.id)).raw_bytes)
+    assert text.replace("\r\n", "\n") == "A\nb\nX\nD\n"
+
+
+@pytest.mark.asyncio
+async def test_mcp_apply_shifts_later_pending(
+    mcp_enabled, test_client, test_db_session: AsyncSession
+):
+    user = await _owner(test_db_session, "shift-mcp@example.com")
+    vault = await create_vault(test_db_session, user.id, "Main")
+    row = await put_file(test_db_session, vault.id, "Note.md", b"one\ntwo\nthree\n")
+    later = await _pending(
+        test_db_session,
+        vault.id,
+        row.id,
+        op="replace",
+        line=2,
+        expected="three",
+        new_text="THREE",
+    )
+    await test_db_session.commit()
+    _, apply_key = await create_mcp_api_key(
+        test_db_session, user_id=user.id, name="apply", scope="apply"
+    )
+    await test_db_session.commit()
+    applied = _tool_json(
+        _tools_call(
+            test_client,
+            apply_key,
+            "suggest_edit",
+            {
+                "file_id": row.id,
+                "op": "insert_after",
+                "line": 0,
+                "expected": "one",
+                "new_text": "mid",
+                "apply": True,
+            },
+        )
+    )
+    assert applied["status"] == "accepted"
+    tok = _login(test_client, user.email, "testpassword123")
+    listed = test_client.get(
+        f"/api/v1/vaults/{vault.id}/suggestions",
+        params={"file_id": row.id},
+        headers=_auth(tok),
+    ).json()
+    assert len(listed) == 1
+    assert listed[0]["id"] == later.id
+    assert listed[0]["line"] == 3
+    assert listed[0]["base_sha256"] == applied["content_sha256"]
 
 
 def test_add_relationship_helper():

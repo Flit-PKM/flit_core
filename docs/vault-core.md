@@ -13,7 +13,7 @@ Flit stores Markdown vaults. The old notes, categories, relationships, sync, and
 - Typed relationships live in frontmatter: `follows`, `contradicts`, `supports`, `similar_to`, `references`, `related`. `follows: ["[[X]]"]` means this note comes after X.
 - Tags: frontmatter `tags` and inline `#tags`. `#project` matches `#project/flit`.
 - Frontmatter patches never re-dump YAML.
-- Agent edits are `file_suggestions` until accepted. Accept writes through the normal file path. If the expected line no longer matches, the suggestion is dropped and the result is `stale`. Listing also drops stale rows.
+- Agent edits are `file_suggestions` until accepted. Accept writes through the normal file path. Accepting an insert or delete re-anchors the other pending suggestions on that file and updates their `base_sha256`. A pending suggestion on a deleted line is dropped. A direct PUT does not remap lines; the expected-text check decides staleness. If the expected line no longer matches, the suggestion is dropped and the result is `stale`. Listing also drops stale rows.
 
 ### Follows labels in the old export
 

@@ -42,6 +42,21 @@ def current_expected(lines: list[str], op: str, line: int) -> str | None:
     return None
 
 
+def shift_pending_line(accepted_op: str, accepted_line: int, pending_line: int) -> int | None:
+    """New line for a surviving suggestion, or None if the accepted edit deleted it."""
+    if accepted_op == "replace":
+        return pending_line
+    if accepted_op == "insert_after":
+        if accepted_line == -1:
+            return pending_line + 1 if pending_line >= 0 else pending_line
+        return pending_line + 1 if pending_line > accepted_line else pending_line
+    if accepted_op == "delete":
+        if pending_line == accepted_line:
+            return None
+        return pending_line - 1 if pending_line > accepted_line else pending_line
+    return pending_line
+
+
 def apply_op(text: str, op: str, line: int, expected: str, new_text: str | None) -> str | None:
     lines, nl = split_lines(text)
     current = current_expected(lines, op, line)
@@ -161,6 +176,9 @@ async def accept_suggestion(
         base_sha256=row.content_sha256,
     )
     await session.delete(suggestion)
+    await remap_pending_after_accept(
+        session, written.id, suggestion.op, suggestion.line, written.content_sha256
+    )
     await session.flush()
     return {
         "status": "accepted",
@@ -168,6 +186,30 @@ async def accept_suggestion(
         "file_id": written.id,
         "content_sha256": written.content_sha256,
     }
+
+
+async def remap_pending_after_accept(
+    session: AsyncSession,
+    file_id: str,
+    accepted_op: str,
+    accepted_line: int,
+    new_sha256: str,
+) -> None:
+    rows = list(
+        (
+            await session.execute(select(FileSuggestion).where(FileSuggestion.file_id == file_id))
+        )
+        .scalars()
+        .all()
+    )
+    for pending in rows:
+        shifted = shift_pending_line(accepted_op, accepted_line, pending.line)
+        if shifted is None:
+            await session.delete(pending)
+            continue
+        pending.line = shifted
+        pending.base_sha256 = new_sha256
+        await _drop_if_stale(session, pending)
 
 
 async def reject_suggestion(session: AsyncSession, vault_id: str, suggestion_id: str) -> dict:
