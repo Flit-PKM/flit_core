@@ -32,6 +32,11 @@ class AuthorizationError(BaseAppException):
     pass
 
 
+class PaymentRequiredError(BaseAppException):
+    """Raised when a paid entitlement is required (HTTP 402)."""
+    pass
+
+
 class ConflictError(BaseAppException):
     """Raised when a resource conflict occurs (e.g., duplicate entry)."""
     pass

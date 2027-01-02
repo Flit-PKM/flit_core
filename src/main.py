@@ -46,6 +46,7 @@ from exceptions import (
     ValidationError,
     AuthenticationError,
     AuthorizationError,
+    PaymentRequiredError,
     ConflictError,
     BusinessLogicError,
 )
@@ -154,6 +155,7 @@ _APP_EXCEPTION_HANDLERS: dict[type[BaseAppException], tuple[int, dict[str, str] 
     ValidationError: (status.HTTP_400_BAD_REQUEST, None),
     AuthenticationError: (status.HTTP_401_UNAUTHORIZED, {"WWW-Authenticate": "Bearer"}),
     AuthorizationError: (status.HTTP_403_FORBIDDEN, None),
+    PaymentRequiredError: (status.HTTP_402_PAYMENT_REQUIRED, None),
     ConflictError: (status.HTTP_409_CONFLICT, None),
     BusinessLogicError: (status.HTTP_400_BAD_REQUEST, None),
 }
@@ -254,6 +256,23 @@ app.add_middleware(SlowAPIMiddleware)
 # Add middleware
 app.middleware("http")(log_exceptions_middleware)
 app.add_middleware(RequestLoggingMiddleware)
+
+
+@app.middleware("http")
+async def mcp_paid_access_middleware(request: Request, call_next):
+    """Reject unpaid MCP protocol calls with 402 before JSON-RPC handling."""
+    if request.url.path.rstrip("/") != "/mcp":
+        return await call_next(request)
+    from config import settings
+
+    if not settings.MCP_ENABLED:
+        return await call_next(request)
+    from flit_mcp.router_setup import unpaid_mcp_response
+
+    blocked = await unpaid_mcp_response(request)
+    if blocked is not None:
+        return blocked
+    return await call_next(request)
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")

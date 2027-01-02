@@ -8,7 +8,7 @@ MCP JSON-RPC server, OAuth authorization-server HTML/HTTP, API keys.
 - `oauth/` — authorize/consent/token, CIMD, DCR, HTML
 - `auth/` — resolve MCP Bearer/API key; `require_mcp_propose` / `require_mcp_apply`
 - `rate_limit.py` — process-local sliding window
-- Entitlement for MCP usage is enforced once in `router_setup._mcp_auth_validator`
+- Agent connections need a paid account (`has_entitlement`). Creating API keys, completing OAuth consent/token, and every `GET`/`POST /mcp` return 402 `Agent connections need Flit Core` when billing is on and the user is unpaid. Keys and connections stay in place so they work again after resubscribing.
 
 ## Invariants
 

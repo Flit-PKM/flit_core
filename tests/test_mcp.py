@@ -11,7 +11,7 @@ from config import settings
 from main import app
 from models.plan_subscription import PlanSubscription
 from service.billing import SUBSCRIPTION_STATUS_ACTIVE
-from service.entitlement import ENTITLEMENT_REQUIRED_DETAIL, MCP_ENTITLEMENT_JSONRPC_CODE
+from service.entitlement import AGENT_CONNECTIONS_DETAIL
 from service.mcp_api_key import create_mcp_api_key
 from service.user import create_user
 from auth.password import get_password_hash
@@ -359,10 +359,8 @@ async def test_mcp_tools_list_blocked_without_entitlement_when_billing_on(
             headers=_mcp_headers(api_key),
             json={"jsonrpc": "2.0", "id": 99, "method": "tools/list", "params": {}},
         )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["error"]["code"] == MCP_ENTITLEMENT_JSONRPC_CODE
-    assert ENTITLEMENT_REQUIRED_DETAIL in data["error"]["message"]
+    assert response.status_code == 402
+    assert response.json()["detail"] == AGENT_CONNECTIONS_DETAIL
 
 
 @pytest.mark.asyncio
@@ -423,7 +421,7 @@ async def test_mcp_tools_list_allowed_with_access_grant_when_billing_on(
 
 
 @pytest.mark.asyncio
-async def test_mcp_api_key_create_allowed_without_entitlement_when_billing_on(
+async def test_mcp_api_key_create_blocked_without_entitlement_when_billing_on(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     user_data = sample_user_data.copy()
@@ -443,4 +441,5 @@ async def test_mcp_api_key_create_allowed_without_entitlement_when_billing_on(
             headers={"Authorization": f"Bearer {jwt}"},
             json={"name": "no-entitlement", "scope": "read"},
         )
-    assert create_resp.status_code == 201
+    assert create_resp.status_code == 402
+    assert create_resp.json()["detail"] == AGENT_CONNECTIONS_DETAIL

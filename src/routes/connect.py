@@ -18,6 +18,7 @@ from schemas.connect import (
 from service.app import get_app_by_slug
 from service.connected_app import create_connected_app_from_exchange
 from service.connection_code import consume_connection_code, create_connection_code
+from service.entitlement import require_sync_entitlement
 from service.oauth import issue_tokens_for_connected_app
 
 logger = get_logger(__name__)
@@ -41,6 +42,7 @@ async def request_code(
     db: AsyncSession = Depends(get_async_session),
 ) -> ConnectRequestCodeResponse:
     """Request a connection code. User enters this code in the app to connect. Code works for any app."""
+    await require_sync_entitlement(db, current_user.id)
     code_row = await create_connection_code(
         session=db,
         user_id=current_user.id,
@@ -75,6 +77,8 @@ async def exchange(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=e.detail or str(e),
         )
+
+    await require_sync_entitlement(db, code_row.user_id)
 
     try:
         granted_scope = normalize_requested_scope(body.scope)

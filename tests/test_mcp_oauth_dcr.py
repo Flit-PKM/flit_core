@@ -414,15 +414,15 @@ async def test_consent_scope_downgrade_to_read(
 
 
 @pytest.mark.asyncio
-async def test_dynamic_connect_oauth_succeeds_but_mcp_usage_blocked_without_entitlement(
+async def test_dynamic_connect_oauth_blocked_without_entitlement(
     mcp_dcr_env,
     test_client,
     test_db_session,
     sample_user_data,
 ):
-    """OAuth connect is allowed without subscription; POST /mcp is blocked when billing is on."""
+    """OAuth consent is blocked without a paid account when billing is on."""
     from auth.password import get_password_hash
-    from service.entitlement import ENTITLEMENT_REQUIRED_DETAIL, MCP_ENTITLEMENT_JSONRPC_CODE
+    from service.entitlement import AGENT_CONNECTIONS_DETAIL
     from service.user import create_user
 
     user_data = sample_user_data.copy()
@@ -436,7 +436,7 @@ async def test_dynamic_connect_oauth_succeeds_but_mcp_usage_blocked_without_enti
         lambda: True,
     )
     try:
-        verifier, challenge = _pkce_pair()
+        _verifier, challenge = _pkce_pair()
         state = "no-sub-state"
 
         test_client.get(
@@ -460,50 +460,17 @@ async def test_dynamic_connect_oauth_succeeds_but_mcp_usage_blocked_without_enti
                 "password": "testpassword123",
             },
         )
-        assert login_resp.status_code == 200
-        assert "subscription is required" not in login_resp.text.lower()
+        assert login_resp.status_code == 402
+        assert AGENT_CONNECTIONS_DETAIL in login_resp.text
+        assert 'value="allow"' not in login_resp.text
 
         consent_resp = test_client.post(
             "/mcp/oauth/consent",
             data={"state": state, "action": "allow", "scope": "read"},
             follow_redirects=False,
         )
-        assert consent_resp.status_code == 302
-        qs = parse_qs(urlparse(consent_resp.headers["location"]).query)
-        registered_client_id = qs["client_id"][0]
-
-        token_resp = test_client.post(
-            "/mcp/oauth/token",
-            data={
-                "grant_type": "authorization_code",
-                "code": qs["code"][0],
-                "redirect_uri": "http://127.0.0.1:8888/callback",
-                "client_id": registered_client_id,
-                "code_verifier": verifier,
-                "resource": "http://testserver/mcp",
-            },
-        )
-        assert token_resp.status_code == 200
-        access_token = token_resp.json()["access_token"]
-
-        mcp_resp = test_client.post(
-            "/mcp",
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "application/json",
-                "MCP-Protocol-Version": "2025-06-18",
-            },
-            json={
-                "jsonrpc": "2.0",
-                "id": 42,
-                "method": "tools/list",
-                "params": {},
-            },
-        )
-        assert mcp_resp.status_code == 200
-        body = mcp_resp.json()
-        assert body["error"]["code"] == MCP_ENTITLEMENT_JSONRPC_CODE
-        assert ENTITLEMENT_REQUIRED_DETAIL in body["error"]["message"]
-        # Auth runs before JSON-RPC body parse, so id may be null.
+        assert consent_resp.status_code == 402
+        assert AGENT_CONNECTIONS_DETAIL in consent_resp.text
+        assert "location" not in {k.lower() for k in consent_resp.headers}
     finally:
         monkeypatch_billing.undo()

@@ -338,6 +338,10 @@ async def exchange_authorization_code(
     ):
         raise AuthenticationError("Invalid code_verifier")
 
+    from service.entitlement import require_agent_entitlement
+
+    await require_agent_entitlement(session, auth_code.user_id)
+
     from flit_mcp.oauth.cimd import resolve_oauth_client
 
     auth_code.used_at = _naive(utcnow())
@@ -429,6 +433,10 @@ async def refresh_mcp_access_token(
         raise AuthenticationError("Refresh token revoked")
     if as_utc_aware(refresh_row.expires_at) < utcnow():
         raise AuthenticationError("Refresh token expired")
+
+    from service.entitlement import require_agent_entitlement
+
+    await require_agent_entitlement(session, refresh_row.user_id)
 
     result = await session.execute(
         select(McpAccessToken).where(

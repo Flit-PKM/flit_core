@@ -21,7 +21,8 @@ from flit_mcp.oauth.dcr import (
     registration_response_payload,
     validate_registration_request,
 )
-from flit_mcp.oauth.html import consent_html, login_html
+from flit_mcp.oauth.html import consent_html, login_html, paid_required_html
+from service.entitlement import AGENT_CONNECTIONS_DETAIL, has_entitlement
 from flit_mcp.oauth.metadata import (
     oauth_authorization_server_metadata,
     oauth_protected_resource_metadata,
@@ -92,21 +93,33 @@ def _require_oauth_session_cookie(request: Request, state: str) -> None:
         )
 
 
-def _html_for_pending(
+async def _html_for_pending(
     pending,
     client,
+    db: AsyncSession,
     *,
     error: str | None = None,
     google_enabled: bool | None = None,
 ) -> HTMLResponse:
+    status_code = 200
     if pending.user_id:
-        html = consent_html(
-            state=pending.state,
-            client_name=client.name,
-            selected_scope=pending.scopes,
-            redirect_uri=pending.redirect_uri,
-            logo_uri=client.logo_uri,
-        )
+        if await has_entitlement(db, pending.user_id):
+            html = consent_html(
+                state=pending.state,
+                client_name=client.name,
+                selected_scope=pending.scopes,
+                redirect_uri=pending.redirect_uri,
+                logo_uri=client.logo_uri,
+            )
+        else:
+            html = paid_required_html(
+                state=pending.state,
+                client_name=client.name,
+                redirect_uri=pending.redirect_uri,
+                logo_uri=client.logo_uri,
+                message=AGENT_CONNECTIONS_DETAIL,
+            )
+            status_code = 402
     else:
         html = login_html(
             state=pending.state,
@@ -119,7 +132,7 @@ def _html_for_pending(
             else _google_enabled(),
             register_url=web_origin(),
         )
-    resp = HTMLResponse(html)
+    resp = HTMLResponse(html, status_code=status_code)
     secure = public_base_url().lower().startswith("https://")
     resp.set_cookie(
         MCP_SESSION_COOKIE,
@@ -214,7 +227,7 @@ async def authorize(
             dynamic_registration=True,
         )
         client = pending_display_client(pending)
-        return _html_for_pending(pending, client)
+        return await _html_for_pending(pending, client, db)
 
     client = await resolve_oauth_client(db, client_id)
     if not client:
@@ -232,7 +245,7 @@ async def authorize(
         code_challenge=code_challenge,
         code_challenge_method=code_challenge_method,
     )
-    return _html_for_pending(pending, client)
+    return await _html_for_pending(pending, client, db)
 
 
 @router.post("/login")
@@ -254,9 +267,10 @@ async def oauth_login(
     try:
         user = await authenticate_user(db, email, password)
     except HTTPException:
-        resp = _html_for_pending(
+        resp = await _html_for_pending(
             pending,
             client,
+            db,
             error="Incorrect email or password.",
             google_enabled=_google_enabled(),
         )
@@ -266,7 +280,7 @@ async def oauth_login(
     await touch_last_login(db, user.id)
 
     await set_pending_user(db, pending, user.id)
-    return _html_for_pending(pending, client)
+    return await _html_for_pending(pending, client, db)
 
 
 @router.post("/consent")
@@ -297,6 +311,10 @@ async def oauth_consent(
 
     if action != "allow":
         raise HTTPException(status_code=400, detail="Invalid action")
+
+    if not await has_entitlement(db, pending.user_id):
+        client = await _client_for_pending(db, pending)
+        return await _html_for_pending(pending, client, db)
 
     if scope is None or not str(scope).strip():
         raise HTTPException(status_code=400, detail="scope is required")
@@ -405,7 +423,7 @@ async def google_callback(
     await touch_last_login(db, user.id)
 
     await set_pending_user(db, pending, user.id)
-    return _html_for_pending(pending, client)
+    return await _html_for_pending(pending, client, db)
 
 
 @router.post(
