@@ -9,10 +9,10 @@ When `MCP_ENABLED=true`, Flit exposes a JSON-RPC 2.0 MCP server at `POST /mcp`. 
 | `search`, `read`, `links` | read |
 | `review` list | read |
 | `suggest_edit` | propose |
-| `review` accept/reject, `create_note` | apply |
+| `review` accept/reject, `create_note`, `update_note_meta` | apply |
 | `suggest_edit` with `apply: true` | apply |
 
-Initialize `instructions` lists only the spaces that agent may use, marks the space `create_note` uses when `space` is omitted, then appends the guidance from `skills/flit/SKILL.md`. A new API key or OAuth connection can use only the owner's default space. The owner changes that with `PUT /mcp/api-keys/{id}/spaces` or `PUT /mcp/connections/{id}/spaces` and `{space_ids}`. `create_note` accepts optional `space` as an id or exact name, and optional `follows` as a note id. Search, read, and links include the space name. There is no delete tool.
+Initialize `instructions` lists only the spaces that agent may use, marks the space `create_note` uses when `space` is omitted, lists up to 100 tags from those spaces ordered by use (or says there are no tags yet), then appends the guidance from `skills/flit/SKILL.md`. A new API key or OAuth connection can use only the owner's default space. The owner changes that with `PUT /mcp/api-keys/{id}/spaces` or `PUT /mcp/connections/{id}/spaces` and `{space_ids}`. `create_note` accepts optional `space` as an id or exact name, optional `follows` as a note id, optional `tags`, and optional `relationships`. `content` is the Markdown body. `read` returns that body plus `tags` and `relationships`. `suggest_edit` line numbers match the body `read` returns. Search, read, and links include the space name. There is no delete tool.
 
 ## Discovery
 

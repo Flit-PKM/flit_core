@@ -32,10 +32,18 @@ from service.space_frontmatter import (
     set_frontmatter_list,
 )
 from service.space_embed import replace_file_embeddings
-from service.space_index import reindex_file, reresolve_space, unlink_deleted_file
+from service.space_index import (
+    _space_catalog,
+    reindex_file,
+    reresolve_space,
+    resolve_target,
+    unlink_deleted_file,
+)
 from service.space_parse import (
+    RELATIONSHIP_TYPES,
     _iter_unmasked_spans,
     _tags_from_fm,
+    content_has_frontmatter,
     decode_note_bytes,
     encode_note_text,
     load_frontmatter,
@@ -407,6 +415,7 @@ async def put_file(
         raise ValidationError("use rename_file to change path")
     if base_sha256 is not None and existing.content_sha256 != base_sha256:
         raise ConflictError("base_sha256 does not match current content")
+    old_text = decode_note_bytes(existing.raw_bytes)
     parent = existing.rev
     existing.rev = parent + 1
     existing.content_sha256 = digest
@@ -429,6 +438,11 @@ async def put_file(
     await reindex_file(session, existing)
     await replace_file_embeddings(session, existing)
     await reresolve_space(session, space_id)
+    from service.space_suggestions import remap_pending_after_write
+
+    await remap_pending_after_write(
+        session, existing.id, old_text, decode_note_bytes(raw), digest
+    )
     return existing
 
 
@@ -634,6 +648,25 @@ async def list_owned_tags(
     return [{"tag": tag, "count": count} for tag, count in rows]
 
 
+async def list_tags_for_spaces(
+    session: AsyncSession, space_ids: list[str], *, limit: int = 100
+) -> list[str]:
+    if not space_ids:
+        return []
+    stmt = (
+        select(func.min(NoteTag.tag), func.count(func.distinct(NoteTag.file_id)))
+        .where(NoteTag.space_id.in_(space_ids))
+        .group_by(NoteTag.tag_lower)
+        .order_by(
+            func.count(func.distinct(NoteTag.file_id)).desc(),
+            func.min(NoteTag.tag),
+        )
+        .limit(limit)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [tag for tag, _count in rows]
+
+
 def _frontmatter_tag_rewrite(tag: str, old_lower: str, new_name: str | None) -> str | None:
     low = tag.lower()
     if new_name is None:
@@ -807,4 +840,152 @@ async def append_note(
         encode_note_text(patched),
         file_id=file_id,
         actor=actor,
+    )
+
+
+def reject_frontmatter_content(content: str) -> None:
+    if content_has_frontmatter(content):
+        raise ValidationError(
+            "content must be the Markdown body only; put tags in tags and connections in relationships"
+        )
+
+
+def _clean_tag(tag: str) -> str:
+    name = tag.strip().lstrip("#")
+    if not name:
+        raise ValidationError("tag is required")
+    return name
+
+
+def _frontmatter_tag_key(text: str) -> str:
+    inner, _body, _nl = split_frontmatter(text)
+    meta = load_frontmatter(inner)
+    if "tags" in meta:
+        return "tags"
+    if "tag" in meta:
+        return "tag"
+    return "tags"
+
+
+def add_note_tags(text: str, tags: list[str]) -> str:
+    current = _tags_from_fm(load_frontmatter(split_frontmatter(text)[0]))
+    seen = {item.lower() for item in current}
+    for tag in tags:
+        name = _clean_tag(tag)
+        if name.lower() not in seen:
+            current.append(name)
+            seen.add(name.lower())
+    if not tags:
+        return text
+    return set_frontmatter_list(text, _frontmatter_tag_key(text), current)
+
+
+def remove_note_tag(text: str, tag: str) -> str:
+    return _rewrite_note_tag(text, _tag_needle(tag), None)
+
+
+async def _relationship_link(session: AsyncSession, space_id: str, note_id: str) -> str:
+    target = await get_file(session, space_id, note_id)
+    files = await list_files(session, space_id)
+    return f"[[{link_target_for_path(target.path, files)}]]"
+
+
+async def add_note_relationship(
+    session: AsyncSession, space_id: str, text: str, rel_type: str, note_id: str
+) -> str:
+    if rel_type not in RELATIONSHIP_TYPES:
+        raise ValidationError("unknown relationship type")
+    link = await _relationship_link(session, space_id, note_id)
+    return append_frontmatter_list_value(text, rel_type, link)
+
+
+async def remove_note_relationship(
+    session: AsyncSession, space_id: str, text: str, rel_type: str, note_id: str
+) -> str:
+    if rel_type not in RELATIONSHIP_TYPES:
+        raise ValidationError("unknown relationship type")
+    files, aliases = await _space_catalog(session, space_id)
+    parsed = parse_note(text)
+    kept: list[str] = []
+    removed = False
+    for rel in parsed.relationships:
+        if rel.rel_type != rel_type:
+            continue
+        target_id = resolve_target(rel.link_target, files, aliases)
+        if target_id == note_id:
+            removed = True
+            continue
+        kept.append(rel.raw_target)
+    if not removed:
+        return text
+    if not kept:
+        return remove_frontmatter_key(text, rel_type)
+    return set_frontmatter_list(text, rel_type, kept)
+
+
+async def apply_note_meta(
+    session: AsyncSession,
+    space_id: str,
+    text: str,
+    *,
+    tags: list[str] | None = None,
+    relationships: list[dict] | None = None,
+) -> str:
+    if tags:
+        text = add_note_tags(text, tags)
+    for rel in relationships or []:
+        rel_type = str(rel.get("type") or "")
+        note_id = str(rel.get("note_id") or "")
+        if not note_id:
+            raise ValidationError("relationship note_id is required")
+        target = await get_file(session, space_id, note_id)
+        if target.space_id != space_id:
+            raise ValidationError("relationship target must be in the same space")
+        text = await add_note_relationship(session, space_id, text, rel_type, note_id)
+    return text
+
+
+async def patch_note_meta(
+    session: AsyncSession,
+    space_id: str,
+    file_id: str,
+    *,
+    add_tags: list[str] | None = None,
+    remove_tags: list[str] | None = None,
+    add_relationships: list[dict] | None = None,
+    remove_relationships: list[dict] | None = None,
+    actor: str = "user",
+) -> SpaceFile:
+    row = await get_file(session, space_id, file_id)
+    text = decode_note_bytes(row.raw_bytes)
+    updated = text
+    if add_tags:
+        updated = add_note_tags(updated, add_tags)
+    for tag in remove_tags or []:
+        updated = remove_note_tag(updated, tag)
+    for rel in add_relationships or []:
+        rel_type = str(rel.get("type") or "")
+        note_id = str(rel.get("note_id") or "")
+        if not note_id:
+            raise ValidationError("relationship note_id is required")
+        await get_file(session, space_id, note_id)
+        updated = await add_note_relationship(session, space_id, updated, rel_type, note_id)
+    for rel in remove_relationships or []:
+        rel_type = str(rel.get("type") or "")
+        note_id = str(rel.get("note_id") or "")
+        if not note_id:
+            raise ValidationError("relationship note_id is required")
+        updated = await remove_note_relationship(
+            session, space_id, updated, rel_type, note_id
+        )
+    if updated == text:
+        return row
+    return await put_file(
+        session,
+        space_id,
+        row.path,
+        encode_note_text(updated),
+        file_id=row.id,
+        actor=actor,
+        base_sha256=row.content_sha256,
     )
