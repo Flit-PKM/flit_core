@@ -105,6 +105,7 @@ async def test_get_plans_empty_when_no_slots_configured():
         patch("service.billing._plans_cache", None),
         patch("service.billing._plans_cache_time", 0.0),
         patch("service.billing._get_plan_slots", return_value=[]),
+        patch("service.billing._get_dodo_client", return_value=MagicMock()),
     ):
         plans = await billing.get_plans()
 
