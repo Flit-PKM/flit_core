@@ -189,7 +189,7 @@ uv run pytest tests -v --cov=main --cov=auth --cov=database --cov=config --cov=e
 | **DB_NAME** | When postgres | PostgreSQL database name |
 | **ENVIRONMENT** | No | `development` \| `production` \| `test` (default: `development`) |
 | **PUBLIC_BASE_URL** | When production | Canonical public URL of this API (email confirm links, MCP OAuth). Defaults in dev/test if unset. |
-| **WEB_ORIGIN** | No | Flit web app origin for verify/reset redirects, default billing `return_url`, and the MCP register link (default: `https://flit-pkm.com`) |
+| **WEB_ORIGIN** | No | Flit web app origin for verify/reset redirects, default billing `return_url`, the MCP register link, and 301s from unmatched browser paths on this API (default: `https://flit-pkm.com`) |
 | **LOG_LEVEL** | No | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 | **CORS_ORIGINS** | No | Comma-separated origins for the web app / `/api` (default: `http://localhost:5173,https://flit-pkm.com`) |
 | **MCP_CORS_REFLECT_ORIGIN** | No | When MCP enabled (default `true`), reflect `Origin` on MCP routes for browser clients |
@@ -226,7 +226,7 @@ Alembic reads the database URL from your `.env` (via `config.settings` in `alemb
 ## Production
 
 - **Run from project root:** `uv run python -m main` (listens on port 8000) or `uv run uvicorn main:app --host 0.0.0.0 --port 8000`. On Render and similar hosts, use the platform-injected shell `PORT` only in the start command (e.g. `--port $PORT`), not as an app settings variable. For multiple workers: `uv run uvicorn main:app --host 0.0.0.0 --port 8000 --workers N`, or run behind gunicorn with uvicorn workers.
-- **Environment:** Set `ENVIRONMENT=production`, `PUBLIC_BASE_URL` (e.g. `https://core.flit-pkm.com`), `WEB_ORIGIN` (default `https://flit-pkm.com`), `LOG_LEVEL=INFO`, a strong unique `SECRET_KEY`, and `CORS_ORIGINS` if the web app is not on the default origins. This API no longer serves the web app. Do not use default or example values for `SECRET_KEY` in production.
+- **Environment:** Set `ENVIRONMENT=production`, `PUBLIC_BASE_URL` (e.g. `https://core.flit-pkm.com`), `WEB_ORIGIN` (default `https://flit-pkm.com`), `LOG_LEVEL=INFO`, a strong unique `SECRET_KEY`, and `CORS_ORIGINS` if the web app is not on the default origins. This API no longer serves the web app. Unmatched `GET`/`HEAD` requests outside `/api`, `/mcp`, `/.well-known`, `/docs`, `/redoc`, `/openapi.json`, and `/health` 301 to `WEB_ORIGIN` with the same path and query. Do not use default or example values for `SECRET_KEY` in production.
 - **Ignored env vars:** `VERIFY_EMAIL_BASE_URL`, `MCP_OAUTH_ISSUER`, and a pydantic `PORT` setting are not read. Use `PUBLIC_BASE_URL` and the uvicorn/cli listen port instead.
 - **Health check:** `GET /health` returns 200 when the app and database are reachable; it runs a lightweight DB probe. Use it for load balancer or orchestrator (e.g. Kubernetes) readiness/liveness probes. On DB failure it returns 503.
 - **Security:** In production, 422 responses do not include the request body, and 500 responses return a generic message; details are logged server-side only.

@@ -217,12 +217,13 @@ async def test_checkout_disallowed_product_id_returns_400(test_client):
 
         allowed = ["prod_monthly", "prod_annual"]
         with patch("routes.billing.is_plans_configured", return_value=True):
-            with patch("service.billing.get_allowed_product_ids", return_value=allowed):
-                with patch("service.billing._get_dodo_client", return_value=mock_client):
-                    response = test_client.post(
-                        "/api/billing/checkout",
-                        json={"product_id": "prod_unknown"},
-                    )
+            with patch("service.billing.is_plans_configured", return_value=True):
+                with patch("service.billing.get_allowed_product_ids", return_value=allowed):
+                    with patch("service.billing._get_dodo_client", return_value=mock_client):
+                        response = test_client.post(
+                            "/api/billing/checkout",
+                            json={"product_id": "prod_unknown"},
+                        )
     finally:
         _clear_checkout_auth()
     assert response.status_code == 400
