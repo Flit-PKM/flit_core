@@ -13,18 +13,12 @@ from service.space_embed import (
     unpack_embedding,
 )
 from service.space_files import get_owned_space, list_spaces, tags_for_files
-from service.space_parse import decode_note_bytes, parse_note, stem_of
+from service.space_index import note_title
+from service.space_parse import decode_note_bytes, parse_note
 
 _PREVIEW_CHARS = 200
 _HIT_CAP = 20
 _SEMANTIC_MIN = 0.2  # drop weak cosine neighbours; keyword hits stay
-
-
-def _title(path: str, raw: bytes) -> str:
-    title = parse_note(decode_note_bytes(raw)).frontmatter.get("title")
-    if isinstance(title, str) and title.strip():
-        return title.strip()
-    return stem_of(path)
 
 
 def _preview(raw: bytes) -> str:
@@ -41,7 +35,7 @@ def _hit(file_id: str, space_id: str, path: str, digest: str, raw: bytes) -> dic
         "space_id": space_id,
         "path": path,
         "content_sha256": digest,
-        "title": _title(path, raw),
+        "title": note_title(path, raw),
         "preview": _preview(raw),
     }
 
@@ -114,7 +108,7 @@ async def search_space(
     scored: list[tuple[float, dict]] = []
     for row in files:
         hay = " ".join(
-            [row.path, _title(row.path, row.raw_bytes), decode_note_bytes(row.raw_bytes), " ".join(tags.get(row.id, []))]
+            [row.path, note_title(row.path, row.raw_bytes), decode_note_bytes(row.raw_bytes), " ".join(tags.get(row.id, []))]
         ).lower()
         if lowered in hay:
             scored.append(

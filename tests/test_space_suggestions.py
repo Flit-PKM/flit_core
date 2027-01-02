@@ -378,6 +378,7 @@ async def test_mcp_scope_enforcement_and_auto_apply(
     assert "search" in read_names
     assert "suggest_edit" not in read_names
     assert "create_note" not in read_names
+    assert "update_note_meta" not in read_names
 
     blocked = _tools_call(
         test_client,
@@ -462,10 +463,12 @@ async def test_mcp_scope_enforcement_and_auto_apply(
             {"path": "Follow.md", "content": "next\n", "follows": named["file_id"]},
         )
     )
-    assert "follows:" in followed["content"]
+    assert followed["content"] == "next\n"
+    assert any(rel["type"] == "follows" and rel["note_id"] == named["file_id"] for rel in followed["relationships"])
     assert followed["space_id"] == space.id
     read = _tool_json(_tools_call(test_client, read_key, "read", {"file_id": row.id}))
     assert read["space_name"] == "Main"
+    assert "follows:" not in read["content"]
     links = _tool_json(_tools_call(test_client, read_key, "links", {"file_id": row.id}))
     assert links["space_name"] == "Main"
     init = test_client.post(

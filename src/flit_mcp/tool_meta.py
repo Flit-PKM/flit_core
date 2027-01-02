@@ -29,12 +29,13 @@ class ToolMeta:
 
 
 TOOL_META: dict[str, ToolMeta] = {
-    "search": ToolMeta("space", ("read", "search"), "Keyword search across the owner's spaces.", "read"),
-    "read": ToolMeta("space", ("read",), "Read a note by file_id or path.", "read"),
-    "links": ToolMeta("space", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
-    "suggest_edit": ToolMeta("space", ("propose",), "Propose a single-line edit.", "propose"),
+    "search": ToolMeta("space", ("read", "search"), "Search notes across the spaces you can use.", "read"),
+    "read": ToolMeta("space", ("read",), "Read a note body, tags, and relationships.", "read"),
+    "links": ToolMeta("space", ("read", "links"), "Notes this note points to, notes that point here, and relationships.", "read"),
+    "suggest_edit": ToolMeta("space", ("propose",), "Propose a single-line change to a note body.", "propose"),
     "review": ToolMeta("space", ("read", "apply"), "List suggestions, or accept/reject with apply scope.", "read"),
     "create_note": ToolMeta("space", ("apply",), "Create a note, optionally following another.", "apply"),
+    "update_note_meta": ToolMeta("space", ("apply",), "Add or remove tags and relationships on a note.", "apply"),
 }
 
 TOOL_GROUP_ORDER: tuple[ToolCategory, ...] = ("space",)

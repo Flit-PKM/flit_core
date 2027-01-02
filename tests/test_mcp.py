@@ -105,6 +105,7 @@ async def test_mcp_tools_list_apply_scope_sees_space_tools(
         "suggest_edit",
         "review",
         "create_note",
+        "update_note_meta",
     }
 
 

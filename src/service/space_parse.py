@@ -71,6 +71,38 @@ def encode_note_text(text: str) -> bytes:
     return text.encode("utf-8")
 
 
+def note_body(text: str) -> str:
+    """Markdown body with frontmatter removed. BOM is stripped."""
+    _inner, body, _nl = split_frontmatter(text)
+    return body[1:] if body.startswith("\ufeff") else body
+
+
+def body_start_line(text: str) -> int:
+    """0-based index of the first body line in the full note text."""
+    inner, body, _nl = split_frontmatter(text)
+    if inner is None:
+        return 0
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    raw_body = body[1:] if body.startswith("\ufeff") else body
+    rest = text[len(bom) :]
+    if raw_body and rest.endswith(raw_body):
+        prefix = bom + rest[: len(rest) - len(raw_body)]
+    else:
+        prefix = text
+    if prefix == "":
+        return 0
+    norm = prefix.replace("\r\n", "\n").replace("\r", "\n")
+    lines = norm.split("\n")
+    if prefix.endswith("\n") or prefix.endswith("\r"):
+        return max(0, len(lines) - 1)
+    return len(lines)
+
+
+def content_has_frontmatter(text: str) -> bool:
+    inner, _body, _nl = split_frontmatter(text)
+    return inner is not None
+
+
 def split_frontmatter(text: str) -> tuple[str | None, str, str]:
     """Return (frontmatter inner text or None, body, newline). BOM stays on body/fm via caller."""
     bom = ""

@@ -12,7 +12,13 @@ from models.space import FileSuggestion, SpaceFile
 from service.mcp_connection import _resolve_client_name
 from service.space_files import get_file, get_owned_space, put_file
 from service.space_frontmatter import append_frontmatter_list_value
-from service.space_parse import RELATIONSHIP_TYPES, decode_note_bytes, encode_note_text
+from service.space_parse import (
+    RELATIONSHIP_TYPES,
+    body_start_line,
+    decode_note_bytes,
+    encode_note_text,
+    note_body,
+)
 from service.space_ulid import new_ulid
 
 OPS = frozenset({"replace", "delete", "insert_after"})
@@ -43,6 +49,22 @@ def current_expected(lines: list[str], op: str, line: int) -> str | None:
     if 0 <= line < len(lines):
         return lines[line]
     return None
+
+
+def mcp_line_to_absolute(text: str, op: str, line: int) -> int:
+    start = body_start_line(text)
+    if op == "insert_after" and line == -1:
+        return start - 1 if start else -1
+    if line < 0:
+        raise ValidationError("line must be a 0-based body line, or -1 for insert_after")
+    return line + start
+
+
+def absolute_line_to_mcp(text: str, op: str, line: int) -> int:
+    start = body_start_line(text)
+    if op == "insert_after" and (line == -1 or (start and line == start - 1)):
+        return -1
+    return line - start
 
 
 def shift_pending_line(accepted_op: str, accepted_line: int, pending_line: int) -> int | None:
@@ -259,6 +281,44 @@ async def remap_pending_after_accept(
         pending.line = shifted
         pending.base_sha256 = new_sha256
         await _drop_if_stale(session, pending)
+
+
+async def remap_pending_after_write(
+    session: AsyncSession,
+    file_id: str,
+    old_text: str,
+    new_text: str,
+    new_sha256: str,
+) -> None:
+    """Shift pending body suggestions when a write changes frontmatter line count.
+
+    Direct body edits that change the body line count are left alone; listing
+    drops those whose expected text no longer matches.
+    """
+    old_body_lines, _nl = split_lines(note_body(old_text))
+    new_body_lines, _nl = split_lines(note_body(new_text))
+    if len(old_body_lines) != len(new_body_lines):
+        return
+    old_start = body_start_line(old_text)
+    new_start = body_start_line(new_text)
+    delta = new_start - old_start
+    if delta == 0:
+        return
+    rows = list(
+        (
+            await session.execute(select(FileSuggestion).where(FileSuggestion.file_id == file_id))
+        )
+        .scalars()
+        .all()
+    )
+    for pending in rows:
+        if pending.op == "insert_after" and pending.line == -1:
+            pending.base_sha256 = new_sha256
+            continue
+        if pending.line >= old_start:
+            pending.line += delta
+        pending.base_sha256 = new_sha256
+    await session.flush()
 
 
 async def reject_suggestion(session: AsyncSession, space_id: str, suggestion_id: str) -> dict:

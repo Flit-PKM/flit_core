@@ -7,6 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.space import NoteLink, NoteRelationship, NoteTag, SpaceFile
 from service.space_parse import decode_note_bytes, parse_note, stem_of
+
+
+def note_title(path: str, raw: bytes) -> str:
+    title = parse_note(decode_note_bytes(raw)).frontmatter.get("title")
+    if isinstance(title, str) and title.strip():
+        return title.strip()
+    return stem_of(path)
 from service.space_ulid import new_ulid
 
 

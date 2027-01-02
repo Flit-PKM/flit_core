@@ -21,6 +21,7 @@ from flit_mcp.tool_access import mcp_tool_filter
 from service.entitlement import AGENT_CONNECTIONS_DETAIL, has_entitlement
 from service.mcp_oauth import mcp_issuer
 from service.space_access import list_allowed_spaces
+from service.space_files import list_tags_for_spaces
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +47,10 @@ async def _mcp_auth_validator(
                 return False
             check_mcp_rate_limit(ctx.user_id)
             spaces = await list_allowed_spaces(session, ctx)
+            tags = await list_tags_for_spaces(session, [space.id for space in spaces])
             await session.commit()
             mcp_auth_ctx_var.set(ctx)
-            mcp_instructions_var.set(_space_instructions(spaces))
+            mcp_instructions_var.set(_space_instructions(spaces, tags))
             return ctx
         except MCPError:
             raise
@@ -102,7 +104,7 @@ def _skill_guidance() -> str:
     return text.strip()
 
 
-def _space_instructions(spaces) -> str:
+def _space_instructions(spaces, tags: list[str] | None = None) -> str:
     if not spaces:
         head = "No spaces yet. create_note creates a space named Notes."
     else:
@@ -112,7 +114,11 @@ def _space_instructions(spaces) -> str:
             lines.append(f"- {space.name} ({space.id}){mark}")
         lines.append("create_note space may be an id or exact name; omit it for the marked default.")
         head = "\n".join(lines)
-    return f"{head}\n\n{_skill_guidance()}"
+    if tags:
+        tag_block = "Tags:\n" + "\n".join(f"- {tag}" for tag in tags)
+    else:
+        tag_block = "There are no tags yet."
+    return f"{head}\n\n{tag_block}\n\n{_skill_guidance()}"
 
 
 _handle_initialize = mcp_router_mod.handle_initialize

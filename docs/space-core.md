@@ -16,7 +16,7 @@ Flit stores Markdown spaces. The old notes, categories, relationships, and sync 
 - Typed relationships live in frontmatter: `follows`, `contradicts`, `supports`, `similar_to`, `references`, `related`. `follows: ["[[X]]"]` means this note comes after X.
 - Tags: frontmatter `tags` and inline `#tags`. `#project` matches `#project/flit`.
 - Frontmatter patches never re-dump YAML.
-- Agent edits are `file_suggestions` until accepted. Accept writes through the normal file path. Accepting an insert or delete re-anchors the other pending suggestions on that file and updates their `base_sha256`. A pending suggestion on a deleted line is dropped. A direct PUT does not remap lines; the expected-text check decides staleness. If the expected line no longer matches, the suggestion is dropped and the result is `stale`. Listing also drops stale rows.
+- Agent edits are `file_suggestions` until accepted. Accept writes through the normal file path. Accepting an insert or delete re-anchors the other pending suggestions on that file and updates their `base_sha256`. A pending suggestion on a deleted line is dropped. A write that changes frontmatter line count while the body line count stays the same shifts pending body suggestions. A direct body PUT does not remap lines; the expected-text check decides staleness. If the expected line no longer matches, the suggestion is dropped and the result is `stale`. Listing also drops stale rows.
 
 ### Follows labels in the old export
 
@@ -57,13 +57,14 @@ Write accepts optional `base_sha256`. A mismatch returns 409.
 | Tool | Scope | Purpose |
 |------|-------|---------|
 | `search` | read | Keyword search |
-| `read` | read | Read by `file_id` or `path` |
+| `read` | read | Read body, tags, and relationships by `file_id` or `path` |
 | `links` | read | Links and relationships |
-| `review` | read to list; apply to accept/reject | Suggestion review |
-| `suggest_edit` | propose; `apply: true` needs apply | Propose or immediately apply a line edit |
-| `create_note` | apply | Create a note; optional `follows` writes `follows: ["[[target]]"]` on the new note |
+| `review` | read to list; apply to accept/reject | Suggestion review; listed lines match the note body |
+| `suggest_edit` | propose; `apply: true` needs apply | Propose or immediately apply a body line edit |
+| `create_note` | apply | Create a note from a Markdown body; optional `follows`, `tags`, and `relationships` |
+| `update_note_meta` | apply | Add or remove tags and relationships on an existing note |
 
-MCP initialize `instructions` lists the agent's allowed spaces, marks the space used when `create_note` omits `space`, then appends the guidance from `skills/flit/SKILL.md`. A new agent is granted only the owner's default space. `create_note` takes optional `space` as an id or exact name. If `space` is omitted, it uses the default space when that space is allowed, otherwise the agent's first allowed space, or errors if none are allowed. With `follows`, the new note uses the followed note's space unless `space` is given. Search, read, links, suggestions, and create cannot touch a space outside the agent's grants. Search, read, and links include `space_id` and space name. There is no delete tool.
+MCP initialize `instructions` lists the agent's allowed spaces, marks the space used when `create_note` omits `space`, lists up to 100 tags from those spaces ordered by use, then appends the guidance from `skills/flit/SKILL.md`. A new agent is granted only the owner's default space. `create_note` takes optional `space` as an id or exact name. If `space` is omitted, it uses the default space when that space is allowed, otherwise the agent's first allowed space, or errors if none are allowed. With `follows`, the new note uses the followed note's space unless `space` is given. Search, read, links, suggestions, create, and meta updates cannot touch a space outside the agent's grants. Search, read, and links include `space_id` and space name. There is no delete tool. MCP `read` returns the Markdown body without frontmatter.
 
 Owner routes: `GET /mcp/api-keys` and `GET /mcp/connections` include `space_ids`. `PUT /mcp/api-keys/{id}/spaces` and `PUT /mcp/connections/{id}/spaces` take `{space_ids}` and replace the grant set. Deleting a space removes its grants.
 
