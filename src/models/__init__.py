@@ -28,6 +28,7 @@ from .mcp_oauth_registered_client import McpOAuthRegisteredClient
 from .space import (
     FileRevision,
     FileSuggestion,
+    NoteEmbedding,
     NoteLink,
     NoteRelationship,
     NoteTag,

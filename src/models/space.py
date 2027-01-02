@@ -203,6 +203,22 @@ class NoteTag(Base):
     tag: Mapped[str] = mapped_column(String(255), nullable=False)
 
 
+class NoteEmbedding(Base):
+    __tablename__ = "note_embeddings"
+    __table_args__ = (Index("idx_note_embeddings_space", "space_id"),)
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("space_files.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    space_id: Mapped[str] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    embedding: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
 class FileSuggestion(Base):
     __tablename__ = "file_suggestions"
 

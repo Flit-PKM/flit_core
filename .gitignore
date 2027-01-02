@@ -157,3 +157,7 @@ Thumbs.db
 *.tmp
 *.temp
 .cursor/
+
+# Local Flit embedding model weights (keep the directory; ignore contents)
+/embedding-model/*
+!/embedding-model/.gitkeep

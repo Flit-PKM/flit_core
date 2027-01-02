@@ -26,6 +26,7 @@ from models.user import User
 from models.space import (
     FileRevision,
     FileSuggestion,
+    NoteEmbedding,
     NoteLink,
     NoteRelationship,
     NoteTag,
@@ -73,6 +74,7 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
         file_ids = [row[0] for row in file_ids_result.all()]
         await db.execute(delete(FileSuggestion).where(FileSuggestion.space_id.in_(space_ids)))
         await db.execute(delete(NoteTag).where(NoteTag.space_id.in_(space_ids)))
+        await db.execute(delete(NoteEmbedding).where(NoteEmbedding.space_id.in_(space_ids)))
         await db.execute(
             delete(NoteRelationship).where(NoteRelationship.space_id.in_(space_ids))
         )
