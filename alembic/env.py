@@ -38,6 +38,7 @@ from models import (  # noqa: F401
     FeedbackResponse,
     McpAccessToken,
     McpApiKey,
+    McpSpaceGrant,
     McpOAuthAuthorizationCode,
     McpOAuthCimdCache,
     McpOAuthPendingAuthorization,
@@ -58,8 +59,8 @@ from models import (  # noqa: F401
     NoteRelationship,
     NoteTag,
     SyncEvent,
-    Vault,
-    VaultFile,
+    Space,
+    SpaceFile,
 )
 
 target_metadata = Base.metadata

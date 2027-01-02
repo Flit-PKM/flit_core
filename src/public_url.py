@@ -6,6 +6,11 @@ from config import settings
 from exceptions import ValidationError
 
 
+def web_origin() -> str:
+    """Public origin of the Flit web app."""
+    return (settings.WEB_ORIGIN or "https://flit-pkm.com").strip().rstrip("/")
+
+
 def public_base_url() -> str:
     """Public URL of this API (MCP OAuth issuer, email links, etc.)."""
     configured = (settings.PUBLIC_BASE_URL or "").strip().rstrip("/")

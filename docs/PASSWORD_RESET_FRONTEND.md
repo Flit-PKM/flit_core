@@ -13,7 +13,7 @@ This document describes how to implement the password reset flow in the frontend
 ## Flow Overview
 
 1. **Request**: User enters email, submits form → `POST /api/password-reset/request`
-2. **Email link**: User clicks link → `GET /api/password-reset/{token}/confirm` → API redirects to `{base}/reset-password?token={token}` or `?error=expired`
+2. **Email link**: User clicks link → `GET /api/password-reset/{token}/confirm` → API redirects to `{WEB_ORIGIN}/reset-password?token={token}` or `?error=expired`
 3. **Set password**: User enters new password, submits → `POST /api/password-reset/confirm`
 
 ## Pages to Implement

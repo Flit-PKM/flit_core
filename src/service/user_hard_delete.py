@@ -11,6 +11,7 @@ from models.connection_code import ConnectionCode
 from models.feedback_response import FeedbackResponse
 from models.mcp_access_token import McpAccessToken
 from models.mcp_api_key import McpApiKey
+from models.mcp_space_grant import McpSpaceGrant
 from models.mcp_oauth_authorization_code import (
     McpOAuthAuthorizationCode,
     McpOAuthPendingAuthorization,
@@ -22,15 +23,15 @@ from models.oauth_refresh_token import OAuthRefreshToken
 from models.plan_subscription import PlanSubscription
 from models.superuser import Superuser
 from models.user import User
-from models.vault import (
+from models.space import (
     FileRevision,
     FileSuggestion,
     NoteLink,
     NoteRelationship,
     NoteTag,
     SyncEvent,
-    Vault,
-    VaultFile,
+    Space,
+    SpaceFile,
 )
 
 
@@ -39,6 +40,7 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
     await db.execute(delete(McpRefreshToken).where(McpRefreshToken.user_id == user_id))
     await db.execute(delete(McpAccessToken).where(McpAccessToken.user_id == user_id))
     await db.execute(delete(McpApiKey).where(McpApiKey.user_id == user_id))
+    await db.execute(delete(McpSpaceGrant).where(McpSpaceGrant.user_id == user_id))
     await db.execute(
         delete(McpOAuthAuthorizationCode).where(
             McpOAuthAuthorizationCode.user_id == user_id
@@ -62,24 +64,24 @@ async def hard_delete_user(db: AsyncSession, user_id: int) -> None:
     )
     await db.execute(delete(ConnectionCode).where(ConnectionCode.user_id == user_id))
 
-    vault_ids_result = await db.execute(select(Vault.id).where(Vault.user_id == user_id))
-    vault_ids = [row[0] for row in vault_ids_result.all()]
-    if vault_ids:
+    space_ids_result = await db.execute(select(Space.id).where(Space.user_id == user_id))
+    space_ids = [row[0] for row in space_ids_result.all()]
+    if space_ids:
         file_ids_result = await db.execute(
-            select(VaultFile.id).where(VaultFile.vault_id.in_(vault_ids))
+            select(SpaceFile.id).where(SpaceFile.space_id.in_(space_ids))
         )
         file_ids = [row[0] for row in file_ids_result.all()]
-        await db.execute(delete(FileSuggestion).where(FileSuggestion.vault_id.in_(vault_ids)))
-        await db.execute(delete(NoteTag).where(NoteTag.vault_id.in_(vault_ids)))
+        await db.execute(delete(FileSuggestion).where(FileSuggestion.space_id.in_(space_ids)))
+        await db.execute(delete(NoteTag).where(NoteTag.space_id.in_(space_ids)))
         await db.execute(
-            delete(NoteRelationship).where(NoteRelationship.vault_id.in_(vault_ids))
+            delete(NoteRelationship).where(NoteRelationship.space_id.in_(space_ids))
         )
-        await db.execute(delete(NoteLink).where(NoteLink.vault_id.in_(vault_ids)))
-        await db.execute(delete(SyncEvent).where(SyncEvent.vault_id.in_(vault_ids)))
+        await db.execute(delete(NoteLink).where(NoteLink.space_id.in_(space_ids)))
+        await db.execute(delete(SyncEvent).where(SyncEvent.space_id.in_(space_ids)))
         if file_ids:
             await db.execute(delete(FileRevision).where(FileRevision.file_id.in_(file_ids)))
-        await db.execute(delete(VaultFile).where(VaultFile.vault_id.in_(vault_ids)))
-        await db.execute(delete(Vault).where(Vault.id.in_(vault_ids)))
+        await db.execute(delete(SpaceFile).where(SpaceFile.space_id.in_(space_ids)))
+        await db.execute(delete(Space).where(Space.id.in_(space_ids)))
     await db.execute(delete(ConnectedApp).where(ConnectedApp.user_id == user_id))
     await db.execute(delete(PlanSubscription).where(PlanSubscription.user_id == user_id))
     await db.execute(delete(AccessCodeGrant).where(AccessCodeGrant.user_id == user_id))

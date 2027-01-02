@@ -1,4 +1,4 @@
-# Logo: copied from webapp_build/images/flit_app_logo.svg — see static/README.
+# Logo: vendored at static/flit_logo.svg.
 from __future__ import annotations
 
 import html

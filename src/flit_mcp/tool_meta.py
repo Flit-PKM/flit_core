@@ -9,7 +9,7 @@ from flit_mcp.scopes import APPLY_SCOPE, PROPOSE_SCOPE, READ_SCOPE
 from flit_mcp.tool_access import MCP_APPLY_TOOL_NAMES, MCP_PROPOSE_TOOL_NAMES
 
 ToolScope = Literal["read", "propose", "apply"]
-ToolCategory = Literal["vault"]
+ToolCategory = Literal["space"]
 
 
 @dataclass(frozen=True)
@@ -29,16 +29,15 @@ class ToolMeta:
 
 
 TOOL_META: dict[str, ToolMeta] = {
-    "search": ToolMeta("vault", ("read", "search"), "Keyword search over a vault.", "read"),
-    "read": ToolMeta("vault", ("read",), "Read a note by file_id or path.", "read"),
-    "links": ToolMeta("vault", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
-    "suggest_edit": ToolMeta("vault", ("propose",), "Propose a single-line edit.", "propose"),
-    "review": ToolMeta("vault", ("read", "apply"), "List suggestions, or accept/reject with apply scope.", "read"),
-    "create_note": ToolMeta("vault", ("apply",), "Create a note.", "apply"),
-    "append_note": ToolMeta("vault", ("apply",), "Create a note that follows another.", "apply"),
+    "search": ToolMeta("space", ("read", "search"), "Keyword search across the owner's spaces.", "read"),
+    "read": ToolMeta("space", ("read",), "Read a note by file_id or path.", "read"),
+    "links": ToolMeta("space", ("read", "links"), "Outgoing links, backlinks, and relationships.", "read"),
+    "suggest_edit": ToolMeta("space", ("propose",), "Propose a single-line edit.", "propose"),
+    "review": ToolMeta("space", ("read", "apply"), "List suggestions, or accept/reject with apply scope.", "read"),
+    "create_note": ToolMeta("space", ("apply",), "Create a note, optionally following another.", "apply"),
 }
 
-TOOL_GROUP_ORDER: tuple[ToolCategory, ...] = ("vault",)
+TOOL_GROUP_ORDER: tuple[ToolCategory, ...] = ("space",)
 
 
 def build_tool_groups(tool_names: list[str] | None = None) -> dict[str, list[str]]:

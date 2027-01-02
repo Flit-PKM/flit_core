@@ -11,6 +11,7 @@ from auth.dependencies import get_current_active_user
 from config import settings
 from database.session import get_async_session
 from models.user import User
+from public_url import web_origin
 from service.billing import (
     BillingCompleteError,
     _webhook_event_log_summary,
@@ -160,7 +161,7 @@ async def create_checkout(
         result = await create_checkout_session(
             user_id=current_user.id,
             product_id=body.product_id.strip(),
-            return_url=body.return_url,
+            return_url=body.return_url or web_origin(),
             customer_email=current_user.email,
             customer_name=current_user.username,
         )

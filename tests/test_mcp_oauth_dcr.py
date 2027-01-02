@@ -9,8 +9,6 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi import status
-from starlette.routing import Mount
-
 from config import settings
 from flit_mcp.oauth.dcr import load_registered_oauth_client
 from main import app
@@ -48,11 +46,6 @@ def mcp_dcr_env(monkeypatch, test_db_session):
     ):
         monkeypatch.setattr(f"{mod}.AsyncSessionFactory", _test_session_factory)
 
-    spa_mount = None
-    for i, route in enumerate(list(app.router.routes)):
-        if isinstance(route, Mount) and route.path in ("", "/"):
-            spa_mount = app.router.routes.pop(i)
-            break
     import flit_mcp.setup as mcp_setup
 
     mcp_setup._mcp_registered = False
@@ -60,8 +53,6 @@ def mcp_dcr_env(monkeypatch, test_db_session):
     from flit_mcp.setup import register_mcp
 
     register_mcp(app)
-    if spa_mount is not None:
-        app.router.routes.append(spa_mount)
 
 
 def _pkce_pair():

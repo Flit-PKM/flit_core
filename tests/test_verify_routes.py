@@ -196,13 +196,13 @@ async def test_verify_token_confirm_valid_redirects_with_success(
     await test_db_session.commit()
 
     verify_token_str = create_verification_token(user.id)
-    with patch("routes.verify.public_base_url", return_value="https://core.flit-pkm.com"):
+    with patch("routes.verify.web_origin", return_value="https://flit-pkm.com"):
         response = test_client.get(
             f"/api/verify/{verify_token_str}/confirm",
             follow_redirects=False,
         )
     assert response.status_code == status.HTTP_302_FOUND
-    assert "verify?success=1" in response.headers["location"]
+    assert response.headers["location"] == "https://flit-pkm.com/verify?success=1"
 
     await test_db_session.refresh(user)
     assert user.is_verified is True
@@ -213,14 +213,13 @@ async def test_verify_token_confirm_invalid_redirects_with_error(
     test_client,
 ):
     """GET /api/verify/{token}/confirm with invalid token redirects to frontend with success=0."""
-    with patch("routes.verify.public_base_url", return_value="https://core.flit-pkm.com"):
+    with patch("routes.verify.web_origin", return_value="https://flit-pkm.com"):
         response = test_client.get(
             "/api/verify/invalid-token/confirm",
             follow_redirects=False,
         )
     assert response.status_code == status.HTTP_302_FOUND
-    assert "verify?success=0" in response.headers["location"]
-    assert "error=expired" in response.headers["location"]
+    assert response.headers["location"] == "https://flit-pkm.com/verify?success=0&error=expired"
 
 
 @pytest.mark.asyncio

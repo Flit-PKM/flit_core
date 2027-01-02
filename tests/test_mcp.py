@@ -85,7 +85,7 @@ async def test_get_mcp_unauthenticated_returns_401_not_spa(mcp_enabled, test_cli
 
 
 @pytest.mark.asyncio
-async def test_mcp_tools_list_apply_scope_sees_vault_tools(
+async def test_mcp_tools_list_apply_scope_sees_space_tools(
     mcp_enabled, test_client, test_db_session, sample_user_data
 ):
     user_data = sample_user_data.copy()
@@ -105,7 +105,6 @@ async def test_mcp_tools_list_apply_scope_sees_vault_tools(
         "suggest_edit",
         "review",
         "create_note",
-        "append_note",
     }
 
 
@@ -288,6 +287,7 @@ async def test_oauth_token_authenticates_mcp_post(
     )
     assert init_resp.status_code == 200
     assert init_resp.json()["result"]["serverInfo"]["name"] == "Flit Core MCP"
+    assert "instructions" in init_resp.json()["result"]
 
     tools_resp = test_client.post(
         "/mcp",

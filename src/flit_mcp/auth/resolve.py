@@ -24,21 +24,23 @@ async def resolve_mcp_auth(
     if token.startswith(MCP_API_KEY_PREFIX):
         result = await validate_mcp_api_key(session, token)
         if result:
-            user_id, scopes = result
+            user_id, scopes, key_id = result
             return McpAuthContext(
                 user_id=user_id,
                 scopes_raw=scopes,
                 auth_method="mcp_api_key",
+                credential_id=str(key_id),
             )
         return None
 
     mcp_result = await validate_mcp_access_token(session, token)
     if mcp_result:
-        user_id, scopes = mcp_result
+        user_id, scopes, refresh_id = mcp_result
         return McpAuthContext(
             user_id=user_id,
             scopes_raw=scopes,
             auth_method="mcp_oauth",
+            credential_id=str(refresh_id) if refresh_id is not None else None,
         )
 
     if peek_mcp_jwt_payload(token) is not None:

@@ -11,11 +11,13 @@ from database.session import get_async_session
 from exceptions import NotFoundError
 from models.user import User
 from schemas.mcp_connection import McpConnectionRead
+from schemas.mcp_space_grant import McpSpaceIds
 from service.mcp_connection import (
     connection_to_read,
     list_mcp_connections,
     revoke_mcp_connection,
 )
+from service.space_access import set_connection_spaces
 
 router = APIRouter(prefix="/mcp/connections", tags=["mcp-connections"])
 
@@ -38,6 +40,23 @@ async def list_connections(
     rows = await list_mcp_connections(db, current_user.id)
     reads = [await connection_to_read(db, row) for row in rows]
     return [McpConnectionRead.model_validate(r) for r in reads]
+
+
+@router.put("/{connection_id}/spaces", response_model=McpSpaceIds)
+async def put_connection_spaces(
+    connection_id: int,
+    body: McpSpaceIds,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+) -> McpSpaceIds:
+    _require_mcp_enabled()
+    try:
+        space_ids = await set_connection_spaces(
+            db, current_user.id, connection_id, body.space_ids
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=e.detail) from e
+    return McpSpaceIds(space_ids=space_ids)
 
 
 @router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)

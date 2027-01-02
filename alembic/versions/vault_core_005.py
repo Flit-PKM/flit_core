@@ -23,7 +23,7 @@ def upgrade() -> None:
     # have these tables by the time this revision runs.
     bind = op.get_bind()
     existing = set(sa.inspect(bind).get_table_names())
-    if "vaults" in existing:
+    if "vaults" in existing or "spaces" in existing:
         return
 
     op.create_table(

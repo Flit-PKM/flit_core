@@ -6,11 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.dependencies import get_current_active_user
 from database.session import get_async_session
-from exceptions import ValidationError
 from logging_config import get_logger
 from models.user import User
 from schemas.verify import VerifySendResponse, VerifyTokenResponse
-from public_url import public_base_url
+from public_url import web_origin
 from service.verification import consume_verification_token, send_verification_email
 
 logger = get_logger(__name__)
@@ -38,13 +37,7 @@ async def verify_token_confirm(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Validate token and redirect to frontend with success/error query params. Used by email links."""
-    try:
-        base = public_base_url()
-    except ValidationError:
-        return VerifyTokenResponse(
-            success=False,
-            detail="Verification is not configured",
-        )
+    base = web_origin()
     success = await consume_verification_token(db, token)
     if success:
         return RedirectResponse(url=f"{base}/verify?success=1", status_code=302)

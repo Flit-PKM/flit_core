@@ -1,1 +1,1 @@
-from flit_mcp.tools import vault as _vault  # noqa: F401
+from flit_mcp.tools import space as _space  # noqa: F401

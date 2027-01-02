@@ -12,7 +12,10 @@ _DEFAULT_ALLOWED_APPS: List[dict[str, str]] = [
     {"slug": "still", "name": "Still"},
 ]
 
-_DEFAULT_CORS_ORIGINS: List[str] = ["http://localhost:5173"]
+_DEFAULT_CORS_ORIGINS: List[str] = [
+    "http://localhost:5173",
+    "https://flit-pkm.com",
+]
 
 
 class Settings(BaseSettings):
@@ -120,10 +123,9 @@ class Settings(BaseSettings):
             return [str(x).strip() for x in parsed if str(x).strip()]
         return [x.strip() for x in s.split(",") if x.strip()]
 
-    # Webapp (frontend build) - path relative to project root or absolute
-    WEBAPP_BUILD_DIR: str = Field(
-        default="webapp_build",
-        description="Directory containing frontend build (index.html, assets, etc.)",
+    WEB_ORIGIN: str = Field(
+        default="https://flit-pkm.com",
+        description="Public origin of the Flit web app (verify/reset redirects, billing return, MCP register link)",
     )
 
     # PostgreSQL settings (required unless DATABASE_URL env is set)
@@ -197,7 +199,7 @@ class Settings(BaseSettings):
         description="Postmark SMTP port (2525 recommended when 25 is blocked)",
     )
 
-    # Public URL (email links, MCP OAuth issuer, verify/reset redirects). Required in production.
+    # Public URL of this API (email confirm links, MCP OAuth issuer). Required in production.
     PUBLIC_BASE_URL: Optional[str] = Field(
         default=None,
         description=(
@@ -218,7 +220,7 @@ class Settings(BaseSettings):
         description="Minimum minutes between verification email resends per user",
     )
 
-    # Password reset (redirects use PUBLIC_BASE_URL via public_base_url())
+    # Password reset (confirm redirects use WEB_ORIGIN)
     PASSWORD_RESET_EXPIRE_HOURS: int = Field(
         default=1,
         ge=1,

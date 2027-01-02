@@ -1,10 +1,10 @@
 # AGENTS.md — src/service
 
-Business logic for vaults, billing, OAuth, MCP tokens, newsletters.
+Business logic for spaces, billing, OAuth, MCP tokens, newsletters.
 
 ## File map
 
-- `vault_*.py` — vault files, parse/index, search, suggestions, export ZIP import
+- `space_*.py` — space files, parse/index, search, suggestions, export ZIP import
 - `billing.py` / `entitlement.py` — Dodo + access-code gating
 - `oauth.py` / `mcp_oauth.py` — connected-app vs MCP token issuance
 - `user_hard_delete.py` / `user_prune.py` — destructive cleanup
@@ -15,8 +15,8 @@ Business logic for vaults, billing, OAuth, MCP tokens, newsletters.
 
 - Integrity conflicts use `begin_nested()`, not full `session.rollback()`.
 - Newsletter: do not mark SENT when every recipient delivery fails.
-- `hard_delete_user` must clear MCP and vault tables on SQLite test DB (no CASCADE reliance).
-- Vault file delete removes the `vault_files` row and writes a `sync_events` tombstone.
+- `hard_delete_user` must clear MCP and space tables on SQLite test DB (no CASCADE reliance).
+- Space file delete removes the `space_files` row and writes a `sync_events` tombstone.
 - Suggestions are pending until accept; accept re-anchors remaining suggestions on that file. Stale expected lines are dropped on list and accept. Direct file writes do not remap lines.
 
 ## Prefer / avoid

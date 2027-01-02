@@ -13,6 +13,7 @@ class McpConnectionRead(BaseModel):
         ...,
         description='Granted scope tier: "read", "propose", or "apply"',
     )
+    space_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     expires_at: datetime
 

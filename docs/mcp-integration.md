@@ -9,10 +9,10 @@ When `MCP_ENABLED=true`, Flit exposes a JSON-RPC 2.0 MCP server at `POST /mcp`. 
 | `search`, `read`, `links` | read |
 | `review` list | read |
 | `suggest_edit` | propose |
-| `review` accept/reject, `create_note`, `append_note` | apply |
+| `review` accept/reject, `create_note` | apply |
 | `suggest_edit` with `apply: true` | apply |
 
-`vault_id` is optional when the account has exactly one vault. There is no delete tool.
+Initialize `instructions` lists only the spaces that agent may use, marks the space `create_note` uses when `space` is omitted, then appends the guidance from `skills/flit/SKILL.md`. A new API key or OAuth connection can use only the owner's default space. The owner changes that with `PUT /mcp/api-keys/{id}/spaces` or `PUT /mcp/connections/{id}/spaces` and `{space_ids}`. `create_note` accepts optional `space` as an id or exact name, and optional `follows` as a note id. Search, read, and links include the space name. There is no delete tool.
 
 ## Discovery
 
@@ -39,4 +39,4 @@ OAuth and API keys work as before. Scopes remain `read`, `propose`, and `apply`.
 |-----|---------|
 | `flit://user/profile` | User profile JSON |
 
-See [README.md](../README.md) and [vault-core.md](vault-core.md).
+See [README.md](../README.md) and [space-core.md](space-core.md).

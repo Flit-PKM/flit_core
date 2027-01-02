@@ -43,6 +43,9 @@ async def create_mcp_api_key(
     )
     session.add(row)
     await session.flush()
+    from service.space_access import grant_default_space
+
+    await grant_default_space(session, user_id, "mcp_api_key", row.id)
     return row, plaintext
 
 
@@ -81,7 +84,7 @@ async def revoke_mcp_api_key(
 async def validate_mcp_api_key(
     session: AsyncSession,
     bearer: str,
-) -> tuple[int, str] | None:
+) -> tuple[int, str, int] | None:
     if not bearer.startswith(MCP_API_KEY_PREFIX):
         return None
     prefix = bearer[:16]
@@ -97,5 +100,5 @@ async def validate_mcp_api_key(
                 return None
             row.last_used_at = utc_naive_now()
             await session.flush()
-            return row.user_id, row.scopes
+            return row.user_id, row.scopes, row.id
     return None

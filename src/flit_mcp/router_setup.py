@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from config import settings
 from database.engine import AsyncSessionFactory
 from exceptions import AuthorizationError, BusinessLogicError, ValidationError
+import fastapi_mcp_router.router as mcp_router_mod
 from fastapi_mcp_router import MCPRouter
 from fastapi_mcp_router.exceptions import MCPError
 from flit_mcp.auth.context import McpAuthContext
-from flit_mcp.auth.contextvar import mcp_auth_ctx_var
+from flit_mcp.auth.contextvar import mcp_auth_ctx_var, mcp_instructions_var
 from flit_mcp.auth.resolve import resolve_mcp_auth
 from flit_mcp.oauth.metadata import oauth_protected_resource_metadata
 from flit_mcp.rate_limit import check_mcp_rate_limit
@@ -20,6 +22,7 @@ from service.entitlement import (
     require_active_entitlement,
 )
 from service.mcp_oauth import mcp_issuer
+from service.space_access import list_allowed_spaces
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +56,10 @@ async def _mcp_auth_validator(
                     message=ENTITLEMENT_REQUIRED_DETAIL,
                 )
             check_mcp_rate_limit(ctx.user_id)
+            spaces = await list_allowed_spaces(session, ctx)
             await session.commit()
             mcp_auth_ctx_var.set(ctx)
+            mcp_instructions_var.set(_space_instructions(spaces))
             return ctx
         except MCPError:
             raise
@@ -64,6 +69,44 @@ async def _mcp_auth_validator(
         except Exception:
             await session.rollback()
             raise
+
+
+def _skill_guidance() -> str:
+    text = (Path(__file__).resolve().parents[2] / "skills" / "flit" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            text = text[end + 4 :]
+    return text.strip()
+
+
+def _space_instructions(spaces) -> str:
+    if not spaces:
+        head = "No spaces yet. create_note creates a space named Notes."
+    else:
+        lines = ["Spaces:"]
+        for index, space in enumerate(spaces):
+            mark = " (default)" if index == 0 else ""
+            lines.append(f"- {space.name} ({space.id}){mark}")
+        lines.append("create_note space may be an id or exact name; omit it for the marked default.")
+        head = "\n".join(lines)
+    return f"{head}\n\n{_skill_guidance()}"
+
+
+_handle_initialize = mcp_router_mod.handle_initialize
+
+
+def _handle_initialize_with_spaces(params, protocol_version, server_info=None):
+    result = _handle_initialize(params, protocol_version, server_info)
+    instructions = mcp_instructions_var.get()
+    if instructions:
+        result["instructions"] = instructions
+    return result
+
+
+mcp_router_mod.handle_initialize = _handle_initialize_with_spaces
 
 
 def _issuer_base_url() -> str | None:

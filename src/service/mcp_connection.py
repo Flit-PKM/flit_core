@@ -7,6 +7,7 @@ from exceptions import NotFoundError
 from flit_mcp.oauth.cimd import resolve_oauth_client
 from models.mcp_access_token import McpAccessToken
 from models.mcp_refresh_token import McpRefreshToken
+from service.space_access import list_agent_space_ids
 from utc import utc_naive_now
 
 
@@ -54,6 +55,7 @@ async def connection_to_read(
             client_name=row.client_name,
         ),
         "scopes": row.scopes,
+        "space_ids": await list_agent_space_ids(session, "mcp_oauth", row.id),
         "created_at": row.created_at,
         "expires_at": row.expires_at,
     }

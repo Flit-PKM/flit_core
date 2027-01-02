@@ -30,7 +30,7 @@ Set all of these together for production billing. Partial config disables entitl
 
 ## Checkout flow
 
-1. Frontend calls `GET /api/billing/plans` and `POST /api/billing/checkout` with `product_id` and optional `return_url`.
+1. Frontend calls `GET /api/billing/plans` and `POST /api/billing/checkout` with `product_id` and optional `return_url`. If `return_url` is omitted, checkout uses `WEB_ORIGIN`.
 2. User completes payment on Dodo's hosted checkout.
 3. Dodo redirects to `return_url` with `subscription_id` and `status` query params.
 4. Frontend calls `POST /api/billing/complete` with those values.
