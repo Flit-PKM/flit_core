@@ -47,6 +47,7 @@ def test_space_routes_are_documented():
     assert "/api/v1/spaces/{space_id}/files" not in schema["paths"]
     assert "/api/v1/vaults" not in schema["paths"]
     assert "/api/v1/spaces/{space_id}/import" in schema["paths"]
+    assert "/api/v1/spaces/{space_id}/export" in schema["paths"]
     assert "/api/v1/files" in schema["paths"]
     assert "post" in schema["paths"]["/api/v1/files"]
     assert "/api/v1/files/{file_id}" in schema["paths"]

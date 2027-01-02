@@ -357,9 +357,7 @@ def parse_note(text: str) -> ParsedNote:
             continue
         for match in _TAG_RE.finditer(chunk):
             name = match.group(1)
-            if _HEX_COLOR_RE.fullmatch(name):
-                continue
-            if name.isdigit():
+            if not _is_inline_tag_name(name):
                 continue
             abs_start = start + match.start()
             if any(a <= abs_start < b for a, b in occupied):
@@ -372,6 +370,88 @@ def parse_note(text: str) -> ParsedNote:
                 parsed.tags.append(ParsedTag(tag=name, origin="inline"))
 
     return parsed
+
+
+def _is_inline_tag_name(name: str) -> bool:
+    return not _HEX_COLOR_RE.fullmatch(name) and not name.isdigit()
+
+
+def _iter_inline_tags(scan_body: str) -> list[tuple[int, int, str]]:
+    """Inline #tag spans in body text, using the same skip rules as parse_note."""
+    found: list[tuple[int, int, str]] = []
+    occupied: list[tuple[int, int]] = []
+    for start, end in _iter_unmasked_spans(scan_body):
+        chunk = scan_body[start:end]
+        heading = _is_heading_line(chunk)
+        for match in _WIKI_RE.finditer(chunk):
+            occupied.append((start + match.start(), start + match.end()))
+        for match in _MD_LINK_RE.finditer(chunk):
+            occupied.append((start + match.start(), start + match.end()))
+        if heading:
+            continue
+        for match in _TAG_RE.finditer(chunk):
+            name = match.group(1)
+            if not _is_inline_tag_name(name):
+                continue
+            abs_start = start + match.start()
+            if any(a <= abs_start < b for a, b in occupied):
+                continue
+            found.append((abs_start, start + match.end(), name))
+    return found
+
+
+def _renamed_tag(name: str, old_lower: str, new_name: str) -> str | None:
+    low = name.lower()
+    if low == old_lower:
+        return new_name
+    prefix = old_lower + "/"
+    if low.startswith(prefix):
+        return new_name + name[len(old_lower) :]
+    return None
+
+
+def rewrite_inline_tag(text: str, old_lower: str, new_name: str | None) -> str:
+    """Rewrite inline #tags in the note body. Frontmatter is left unchanged.
+
+    Rename maps #tag and nested #tag/child. Delete turns #tag into plain tag.
+    Code, inline code, links/URLs, and heading lines are left alone.
+    """
+    inner, body, _nl = split_frontmatter(text)
+    raw_body = body[1:] if body.startswith("\ufeff") else body
+    if inner is None:
+        prefix = "\ufeff" if text.startswith("\ufeff") else ""
+        scan = raw_body
+    elif raw_body and text.endswith(raw_body):
+        prefix, scan = text[: len(text) - len(raw_body)], raw_body
+    elif not raw_body:
+        prefix, scan = text, ""
+    else:
+        prefix, scan = "", text
+
+    matches = _iter_inline_tags(scan)
+    if not matches:
+        return text
+    out: list[str] = []
+    cursor = 0
+    changed = False
+    for start, end, name in matches:
+        if new_name is None:
+            if name.lower() != old_lower:
+                continue
+            replacement = name
+        else:
+            renamed = _renamed_tag(name, old_lower, new_name)
+            if renamed is None:
+                continue
+            replacement = "#" + renamed
+        out.append(scan[cursor:start])
+        out.append(replacement)
+        cursor = end
+        changed = True
+    if not changed:
+        return text
+    out.append(scan[cursor:])
+    return prefix + "".join(out)
 
 
 def stem_of(path: str) -> str:

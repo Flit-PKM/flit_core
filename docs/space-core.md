@@ -1,6 +1,6 @@
 # Space storage
 
-Flit stores Markdown spaces. The old notes, categories, relationships, sync, and markdown export/import APIs are gone. Import an old export ZIP with `POST /api/v1/spaces/{space_id}/import` or `scripts/import_space_export.py`.
+Flit stores Markdown spaces. The old notes, categories, relationships, and sync APIs are gone. Import an old export ZIP with `POST /api/v1/spaces/{space_id}/import` or `scripts/import_space_export.py`. Export a space with `GET /api/v1/spaces/{space_id}/export`.
 
 ## Decisions
 
@@ -37,17 +37,18 @@ All routes require a login JWT. A user only sees their own spaces.
 | GET/POST | `/api/v1/spaces` | List / create |
 | PATCH/DELETE | `/api/v1/spaces/{space_id}` | Rename / delete space |
 | POST | `/api/v1/spaces/{space_id}/import` | Import an old export ZIP |
+| GET | `/api/v1/spaces/{space_id}/export` | ZIP of the space's `.md` files at their paths; raw stored bytes; filename `<space name>.zip` |
 | GET | `/api/v1/files` | List the owner's notes; optional `space_id`, `tag`, `pinned=true`. Ordered pinned first, then most recently updated. Items include `updated_at` and `tags` |
 | POST | `/api/v1/files?path=` | Create from raw Markdown; optional `space_id`, `file_id`, and `follows` |
 | GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}`, `{pinned}`, and/or `{color}`, delete |
 | GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
 | GET | `/api/v1/files/{file_id}/suggestions` | Pending suggestions; stale rows are dropped |
-| GET | `/api/v1/search?q=` | Keyword search across spaces; optional `space_id` |
+| GET | `/api/v1/search?q=` | Keyword search across spaces; optional `space_id` and `tag`. Hits include `tags` |
 | POST | `/api/v1/suggestions/{id}/accept` | Apply a suggestion |
 | POST | `/api/v1/suggestions/{id}/reject` | Drop a suggestion |
 | GET | `/api/v1/tags` | Tag counts; optional `space_id` |
-| PATCH | `/api/v1/tags/{tag}` | Rename a frontmatter tag; `{name}`; optional `space_id`. `{tag}` is a path converter so `/` is allowed |
-| DELETE | `/api/v1/tags/{tag}` | Remove a frontmatter tag; optional `space_id` |
+| PATCH | `/api/v1/tags/{tag}` | Rename a tag in frontmatter and inline `#tag` (nested `#tag/child` becomes `#new/child`); `{name}`; optional `space_id`. `{tag}` is a path converter so `/` is allowed |
+| DELETE | `/api/v1/tags/{tag}` | Remove a tag from frontmatter and turn inline `#tag` into plain `tag`; optional `space_id` |
 
 Write accepts optional `base_sha256`. A mismatch returns 409.
 

@@ -6,7 +6,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.space import NoteTag, SpaceFile
-from service.space_files import get_owned_space, list_spaces
+from service.space_files import get_owned_space, list_spaces, tags_for_files
 from service.space_parse import decode_note_bytes, parse_note, stem_of
 
 
@@ -82,6 +82,7 @@ async def search_owned(
     query: str,
     space_id: str | None = None,
     space_ids: list[str] | None = None,
+    tag: str | None = None,
 ) -> list[dict]:
     spaces = (
         [await get_owned_space(session, space_id, user_id)]
@@ -96,5 +97,18 @@ async def search_owned(
         for hit in await search_space(session, space.id, query):
             hit["space_name"] = space.name
             hits.append(hit)
+    tags = await tags_for_files(session, [hit["file_id"] for hit in hits])
+    for hit in hits:
+        hit["tags"] = tags[hit["file_id"]]
+    if tag:
+        needle = tag.lstrip("#").lower()
+        hits = [
+            hit
+            for hit in hits
+            if any(
+                item.lower() == needle or item.lower().startswith(needle + "/")
+                for item in hit["tags"]
+            )
+        ]
     hits.sort(key=lambda item: (item["path"].lower(), item["file_id"]))
     return hits
