@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.dependencies import get_current_active_user
@@ -30,6 +33,7 @@ from service.space_files import (
     delete_file,
     delete_owned_tag,
     delete_space,
+    export_owned_space,
     get_owned_file,
     get_owned_space,
     list_owned_files,
@@ -174,6 +178,26 @@ async def files_create(
     return await _file_read(db, row)
 
 
+@router.get("/spaces/{space_id}/export")
+async def space_export(
+    space_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    name, data = await export_owned_space(db, space_id, current_user.id)
+    filename = f"{name}.zip"
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{filename.replace(chr(34), '')}\"; "
+                f"filename*=UTF-8''{quote(filename)}"
+            )
+        },
+    )
+
+
 @router.post("/spaces/{space_id}/import", response_model=SpaceImportResult)
 async def space_import(
     space_id: str,
@@ -286,10 +310,11 @@ async def suggestions_list(
 async def files_search(
     q: str = Query(..., min_length=1),
     space_id: str | None = Query(None),
+    tag: str | None = Query(None),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    return await search_owned(db, current_user.id, q, space_id)
+    return await search_owned(db, current_user.id, q, space_id, tag=tag)
 
 
 @router.post("/suggestions/{suggestion_id}/accept", response_model=SpaceSuggestionResult)

@@ -88,6 +88,7 @@ class SpaceSearchHit(BaseModel):
     path: str
     content_sha256: str
     title: str
+    tags: list[str]
 
 
 class SpaceImportResult(BaseModel):

@@ -256,6 +256,7 @@ async def test_files_list_filters_pin_and_cross_space_search(
 
     hits = test_client.get("/api/v1/search", params={"q": "sharedword"}, headers=_auth(tok)).json()
     assert {hit["file_id"] for hit in hits} == {a["id"], b["id"]}
+    assert {tuple(hit["tags"]) for hit in hits} == {("project",), ("project/flit",)}
     scoped = test_client.get(
         "/api/v1/search",
         params={"q": "sharedword", "space_id": space_a},
@@ -263,6 +264,18 @@ async def test_files_list_filters_pin_and_cross_space_search(
     ).json()
     assert [hit["file_id"] for hit in scoped] == [a["id"]]
     assert scoped[0]["space_name"] == "A"
+    tagged = test_client.get(
+        "/api/v1/search",
+        params={"q": "sharedword", "tag": "project"},
+        headers=_auth(tok),
+    ).json()
+    assert {hit["file_id"] for hit in tagged} == {a["id"], b["id"]}
+    nested = test_client.get(
+        "/api/v1/search",
+        params={"q": "sharedword", "tag": "project/flit"},
+        headers=_auth(tok),
+    ).json()
+    assert [hit["file_id"] for hit in nested] == [b["id"]]
 
 
 @pytest.mark.asyncio
@@ -366,6 +379,89 @@ async def test_color_and_tag_manager(test_client, test_db_session: AsyncSession)
     body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()["content"]
     assert "work/flit" not in body
     assert "Body stays" in body
+
+
+@pytest.mark.asyncio
+async def test_inline_tag_rename_delete_and_index(
+    test_client, test_db_session: AsyncSession
+):
+    owner = await _user(test_db_session, "inline@example.com", "inline")
+    tok = _login(test_client, owner.email, "testpassword123")
+    created = test_client.post(
+        "/api/v1/files",
+        params={"path": "Inline.md"},
+        content=(
+            b"Body #project and #project/flit.\n"
+            b"# Heading #project\n"
+            b"```\n#project\n```\n"
+            b"Inline `#project`.\n"
+            b"Url https://example.com/#project\n"
+        ),
+        headers=_auth(tok),
+    )
+    assert created.status_code == 201
+    file_id = created.json()["id"]
+    tags = {row["tag"]: row["count"] for row in test_client.get("/api/v1/tags", headers=_auth(tok)).json()}
+    assert tags == {"project": 1, "project/flit": 1}
+
+    before = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()
+    renamed = test_client.patch(
+        "/api/v1/tags/project", json={"name": "work"}, headers=_auth(tok)
+    )
+    assert renamed.status_code == 200
+    after = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()
+    assert after["rev"] == before["rev"] + 1
+    assert "Body #work and #work/flit." in after["content"]
+    assert "# Heading #project" in after["content"]
+    assert "```\n#project\n```" in after["content"]
+    assert "Inline `#project`." in after["content"]
+    assert "https://example.com/#project" in after["content"]
+    tags = {row["tag"]: row["count"] for row in test_client.get("/api/v1/tags", headers=_auth(tok)).json()}
+    assert tags == {"work": 1, "work/flit": 1}
+
+    deleted = test_client.delete("/api/v1/tags/work", headers=_auth(tok))
+    assert deleted.status_code == 204
+    body = test_client.get(f"/api/v1/files/{file_id}", headers=_auth(tok)).json()["content"]
+    assert "Body work and #work/flit." in body
+    tags = {row["tag"]: row["count"] for row in test_client.get("/api/v1/tags", headers=_auth(tok)).json()}
+    assert tags == {"work/flit": 1}
+
+
+@pytest.mark.asyncio
+async def test_space_export_zip_owner_only(test_client, test_db_session: AsyncSession):
+    owner = await _user(test_db_session, "export@example.com", "exporter")
+    other = await _user(test_db_session, "noexport@example.com", "noexport")
+    tok = _login(test_client, owner.email, "testpassword123")
+    spy = _login(test_client, other.email, "testpassword123")
+    space_id = test_client.post(
+        "/api/v1/spaces", json={"name": "Vault"}, headers=_auth(tok)
+    ).json()["id"]
+    raw_a = b"---\r\ntitle: A\r\n---\r\nBody A\r\n"
+    raw_b = "\ufeff---\ntitle: B\n---\nBody B\n".encode("utf-8")
+    test_client.post(
+        "/api/v1/files",
+        params={"path": "Notes/A.md", "space_id": space_id},
+        content=raw_a,
+        headers=_auth(tok),
+    )
+    test_client.post(
+        "/api/v1/files",
+        params={"path": "B.md", "space_id": space_id},
+        content=raw_b,
+        headers=_auth(tok),
+    )
+
+    exported = test_client.get(f"/api/v1/spaces/{space_id}/export", headers=_auth(tok))
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("application/zip")
+    assert "Vault.zip" in exported.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as zf:
+        assert set(zf.namelist()) == {"Notes/A.md", "B.md"}
+        assert zf.read("Notes/A.md") == raw_a
+        assert zf.read("B.md") == raw_b
+
+    stolen = test_client.get(f"/api/v1/spaces/{space_id}/export", headers=_auth(spy))
+    assert stolen.status_code == 404
 
 
 @pytest.mark.asyncio

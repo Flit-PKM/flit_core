@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from service.space_parse import parse_note, split_frontmatter
+from service.space_parse import parse_note, rewrite_inline_tag, split_frontmatter
 
 
 def test_split_frontmatter_lf_and_body():
@@ -111,3 +111,30 @@ def test_unicode_body_preserved_in_parse():
     parsed = parse_note(text)
     assert "日本語" in parsed.body
     assert parsed.frontmatter["title"] == "Café"
+
+
+def test_rewrite_inline_tag_rename_and_skip_protected():
+    text = (
+        "---\ntags: [project]\n---\n"
+        "See #project and #project/flit and #projecting.\n"
+        "# Heading #project\n"
+        "```\n#project\n```\n"
+        "Inline `#project`.\n"
+        "Url https://example.com/path#project\n"
+        "Link [x](#project) and [[Note#project]].\n"
+    )
+    renamed = rewrite_inline_tag(text, "project", "work")
+    assert "See #work and #work/flit and #projecting." in renamed
+    assert "# Heading #project" in renamed
+    assert "```\n#project\n```" in renamed
+    assert "Inline `#project`." in renamed
+    assert "https://example.com/path#project" in renamed
+    assert "[x](#project)" in renamed
+    assert "[[Note#project]]" in renamed
+    assert "tags: [project]" in renamed
+
+
+def test_rewrite_inline_tag_delete_to_plain():
+    text = "Keep #project and #project/flit.\n"
+    deleted = rewrite_inline_tag(text, "project", None)
+    assert deleted == "Keep project and #project/flit.\n"

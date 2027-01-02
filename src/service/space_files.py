@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import unicodedata
+import zipfile
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, or_, select
@@ -36,6 +38,7 @@ from service.space_parse import (
     encode_note_text,
     load_frontmatter,
     parse_note,
+    rewrite_inline_tag,
     split_frontmatter,
     stem_of,
 )
@@ -131,6 +134,17 @@ async def rename_space(session: AsyncSession, space_id: str, user_id: int, name:
     space.name = cleaned
     await session.flush()
     return space
+
+
+async def export_owned_space(
+    session: AsyncSession, space_id: str, user_id: int
+) -> tuple[str, bytes]:
+    space = await get_owned_space(session, space_id, user_id)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for row in await list_files(session, space.id):
+            zf.writestr(row.path, row.raw_bytes)
+    return space.name, buf.getvalue()
 
 
 async def delete_space(session: AsyncSession, space_id: str, user_id: int) -> None:
@@ -600,6 +614,17 @@ async def list_owned_tags(
     return [{"tag": tag, "count": count} for tag, count in rows]
 
 
+def _frontmatter_tag_rewrite(tag: str, old_lower: str, new_name: str | None) -> str | None:
+    low = tag.lower()
+    if new_name is None:
+        return None if low == old_lower else tag
+    if low == old_lower:
+        return new_name
+    if low.startswith(old_lower + "/"):
+        return new_name + tag[len(old_lower) :]
+    return tag
+
+
 def _rewrite_frontmatter_tag(text: str, old_lower: str, new_name: str | None) -> str | None:
     inner, _body, _nl = split_frontmatter(text)
     meta = load_frontmatter(inner)
@@ -607,12 +632,13 @@ def _rewrite_frontmatter_tag(text: str, old_lower: str, new_name: str | None) ->
     if key is None:
         return None
     current = _tags_from_fm(meta)
-    if not any(tag.lower() == old_lower for tag in current):
-        return None
     rewritten: list[str] = []
     seen: set[str] = set()
+    changed = False
     for tag in current:
-        name = new_name if tag.lower() == old_lower else tag
+        name = _frontmatter_tag_rewrite(tag, old_lower, new_name)
+        if name != tag:
+            changed = True
         if name is None:
             continue
         low = name.lower()
@@ -620,20 +646,37 @@ def _rewrite_frontmatter_tag(text: str, old_lower: str, new_name: str | None) ->
             continue
         seen.add(low)
         rewritten.append(name)
+    if not changed:
+        return None
     if not rewritten:
         return remove_frontmatter_key(text, key)
     return set_frontmatter_list(text, key, rewritten)
 
 
+def _rewrite_note_tag(text: str, old_lower: str, new_name: str | None) -> str:
+    updated = _rewrite_frontmatter_tag(text, old_lower, new_name)
+    return rewrite_inline_tag(updated if updated is not None else text, old_lower, new_name)
+
+
 async def _files_with_tag(
-    session: AsyncSession, user_id: int, tag: str, space_id: str | None
+    session: AsyncSession,
+    user_id: int,
+    tag: str,
+    space_id: str | None,
+    *,
+    nested: bool = False,
 ) -> list[SpaceFile]:
     needle = _tag_needle(tag)
+    tag_match = (
+        or_(NoteTag.tag_lower == needle, NoteTag.tag_lower.startswith(needle + "/"))
+        if nested
+        else NoteTag.tag_lower == needle
+    )
     stmt = (
         select(SpaceFile)
         .join(NoteTag, NoteTag.file_id == SpaceFile.id)
         .join(Space, Space.id == SpaceFile.space_id)
-        .where(Space.user_id == user_id, NoteTag.tag_lower == needle)
+        .where(Space.user_id == user_id, tag_match)
         .distinct()
     )
     if space_id:
@@ -653,9 +696,10 @@ async def rename_owned_tag(
     if not new_name:
         raise ValidationError("name is required")
     old_lower = _tag_needle(tag)
-    for row in await _files_with_tag(session, user_id, tag, space_id):
-        updated = _rewrite_frontmatter_tag(decode_note_bytes(row.raw_bytes), old_lower, new_name)
-        if updated is None:
+    for row in await _files_with_tag(session, user_id, tag, space_id, nested=True):
+        current = decode_note_bytes(row.raw_bytes)
+        updated = _rewrite_note_tag(current, old_lower, new_name)
+        if updated == current:
             continue
         await put_file(
             session,
@@ -676,8 +720,9 @@ async def delete_owned_tag(
 ) -> None:
     old_lower = _tag_needle(tag)
     for row in await _files_with_tag(session, user_id, tag, space_id):
-        updated = _rewrite_frontmatter_tag(decode_note_bytes(row.raw_bytes), old_lower, None)
-        if updated is None:
+        current = decode_note_bytes(row.raw_bytes)
+        updated = _rewrite_note_tag(current, old_lower, None)
+        if updated == current:
             continue
         await put_file(
             session,

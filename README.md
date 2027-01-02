@@ -108,7 +108,7 @@ flit_core/
 | OAuth | `/oauth` | Token refresh, revoke |
 | Connected apps | `/connected-apps` | List/revoke connected apps (Flit, Still — not MCP agents) |
 | Apps | `/apps` | Allowed app list (e.g. Flit, Still) |
-| Spaces | `/v1/spaces`, `/v1/files`, `/v1/search` | Owner-scoped Markdown spaces, files, links, search, export-ZIP import |
+| Spaces | `/v1/spaces`, `/v1/files`, `/v1/search` | Owner-scoped Markdown spaces, files, links, search, space ZIP export, export-ZIP import |
 | Subscriptions | `/subscriptions` | Subscribe/unsubscribe (Cloudflare Turnstile) |
 | Feedback | `/feedback` | Public feedback (Turnstile); admin list/reply |
 | MCP | `/mcp` | MCP server for agents (JSON-RPC tools + `flit://` resources; separate from `/api`) |
