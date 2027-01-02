@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+import models  # noqa: F401 — register metadata for the concurrent-write engine
 from auth.password import get_password_hash
-from models.space import NoteLink, NoteRelationship, NoteTag, SyncEvent, SpaceFile
+from models.base import Base
+from models.space import NoteLink, NoteRelationship, NoteTag, Space, SyncEvent, SpaceFile
 from service.user import create_user
 from service.space_files import (
     append_note,
@@ -217,3 +221,50 @@ async def test_append_writes_follows_on_new_note_only(
         )
     ).scalar_one()
     assert rel.target_file_id == original.id
+
+
+@pytest.mark.asyncio
+async def test_concurrent_creates_allocate_distinct_sync_seqs(
+    tmp_path, sample_user_data: dict
+):
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'spaces.db'}",
+        connect_args={"timeout": 10},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    async with session_factory() as setup:
+        user = await _user(setup, sample_user_data)
+        space = await create_space(setup, user.id, "Main")
+        await setup.commit()
+        space_id = space.id
+
+    async def _create(path: str) -> None:
+        async with session_factory() as session:
+            await put_file(session, space_id, path, f"{path}\n".encode())
+            await session.commit()
+
+    await asyncio.gather(
+        _create("A.md"),
+        _create("B.md"),
+        _create("C.md"),
+        _create("D.md"),
+    )
+
+    async with session_factory() as session:
+        files = (
+            await session.execute(select(SpaceFile.path).where(SpaceFile.space_id == space_id))
+        ).scalars().all()
+        seqs = (
+            await session.execute(
+                select(SyncEvent.seq).where(SyncEvent.space_id == space_id).order_by(SyncEvent.seq)
+            )
+        ).scalars().all()
+        space = await session.get(Space, space_id)
+        assert sorted(files) == ["A.md", "B.md", "C.md", "D.md"]
+        assert list(seqs) == [1, 2, 3, 4]
+        assert space is not None and space.last_seq == 4
+
+    await engine.dispose()

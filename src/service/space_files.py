@@ -9,7 +9,7 @@ import unicodedata
 import zipfile
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from exceptions import ConflictError, NotFoundError, ValidationError
@@ -17,6 +17,7 @@ from models.mcp_space_grant import McpSpaceGrant
 from models.space import (
     FileRevision,
     FileSuggestion,
+    NoteEmbedding,
     NoteLink,
     NoteRelationship,
     NoteTag,
@@ -30,6 +31,7 @@ from service.space_frontmatter import (
     replace_wikilink_targets,
     set_frontmatter_list,
 )
+from service.space_embed import replace_file_embeddings
 from service.space_index import reindex_file, reresolve_space, unlink_deleted_file
 from service.space_parse import (
     _iter_unmasked_spans,
@@ -85,6 +87,19 @@ async def create_space(
 
 async def get_space(session: AsyncSession, space_id: str) -> Space:
     space = await session.get(Space, space_id)
+    if space is None:
+        raise NotFoundError("space not found")
+    return space
+
+
+async def _lock_space(session: AsyncSession, space_id: str) -> Space:
+    # Dummy UPDATE takes a row lock on Postgres and a reserved lock on SQLite.
+    result = await session.execute(
+        update(Space).where(Space.id == space_id).values(last_seq=Space.last_seq)
+    )
+    if result.rowcount != 1:
+        raise NotFoundError("space not found")
+    space = await session.get(Space, space_id, populate_existing=True)
     if space is None:
         raise NotFoundError("space not found")
     return space
@@ -155,6 +170,7 @@ async def delete_space(session: AsyncSession, space_id: str, user_id: int) -> No
     file_ids = [row[0] for row in file_ids_result.all()]
     await session.execute(delete(FileSuggestion).where(FileSuggestion.space_id == space.id))
     await session.execute(delete(NoteTag).where(NoteTag.space_id == space.id))
+    await session.execute(delete(NoteEmbedding).where(NoteEmbedding.space_id == space.id))
     await session.execute(delete(NoteRelationship).where(NoteRelationship.space_id == space.id))
     await session.execute(delete(NoteLink).where(NoteLink.space_id == space.id))
     await session.execute(delete(SyncEvent).where(SyncEvent.space_id == space.id))
@@ -341,7 +357,7 @@ async def put_file(
     except UnicodeDecodeError as exc:
         raise ValidationError("note must be UTF-8 Markdown") from exc
 
-    space = await get_space(session, space_id)
+    space = await _lock_space(session, space_id)
     path = normalize_space_path(path)
     digest = sha256_hex(raw)
     now = _now()
@@ -383,6 +399,7 @@ async def put_file(
             actor=actor,
         )
         await reindex_file(session, row)
+        await replace_file_embeddings(session, row)
         await reresolve_space(session, space_id)
         return row
 
@@ -410,6 +427,7 @@ async def put_file(
         actor=actor,
     )
     await reindex_file(session, existing)
+    await replace_file_embeddings(session, existing)
     await reresolve_space(session, space_id)
     return existing
 
@@ -482,7 +500,7 @@ async def _rewrite_referrers(
     for alias in parsed_old.aliases:
         replacements[alias] = new_target
 
-    space = await get_space(session, space_id)
+    space = await _lock_space(session, space_id)
     for row in files:
         if row.id == renamed.id:
             continue
@@ -528,6 +546,7 @@ async def _rewrite_referrers(
             actor=actor,
         )
         await reindex_file(session, row)
+        await replace_file_embeddings(session, row)
 
 
 async def rename_file(
@@ -538,7 +557,7 @@ async def rename_file(
     *,
     actor: str = "user",
 ) -> SpaceFile:
-    space = await get_space(session, space_id)
+    space = await _lock_space(session, space_id)
     row = await get_file(session, space_id, file_id)
     new_path = normalize_space_path(new_path)
     if await _path_taken(session, space_id, new_path, exclude_id=row.id):
@@ -566,6 +585,7 @@ async def rename_file(
     )
     await _rewrite_referrers(session, space_id, row, old_path, actor)
     await reindex_file(session, row)
+    await replace_file_embeddings(session, row)
     await reresolve_space(session, space_id)
     return row
 
@@ -740,9 +760,10 @@ async def delete_file(
     *,
     actor: str = "user",
 ) -> None:
-    space = await get_space(session, space_id)
+    space = await _lock_space(session, space_id)
     row = await get_file(session, space_id, file_id)
     await session.execute(delete(FileSuggestion).where(FileSuggestion.file_id == file_id))
+    await session.execute(delete(NoteEmbedding).where(NoteEmbedding.file_id == file_id))
     await unlink_deleted_file(session, space_id, file_id)
     await _emit(
         session,

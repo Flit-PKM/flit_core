@@ -11,7 +11,7 @@ Flit stores Markdown spaces. The old notes, categories, relationships, and sync 
 - `pinned` is a DB flag on `space_files`, default false. It is never written to Markdown or frontmatter.
 - `color` is a DB-only nullable hue `0-359` on `space_files`. Null means no color. It is never written to Markdown or frontmatter. The old notes table stored color as a free-form string; this API uses an integer hue.
 - Delete is permanent. The `space_files` row is removed. A `sync_events` tombstone remains.
-- Links, tags, and typed relationships are derived indexes rebuilt on write.
+- Links, tags, typed relationships, and chunk embeddings are derived indexes rebuilt on write.
 - Link resolution: exact space path, then unique filename stem, then alias.
 - Typed relationships live in frontmatter: `follows`, `contradicts`, `supports`, `similar_to`, `references`, `related`. `follows: ["[[X]]"]` means this note comes after X.
 - Tags: frontmatter `tags` and inline `#tags`. `#project` matches `#project/flit`.
@@ -43,7 +43,7 @@ All routes require a login JWT. A user only sees their own spaces.
 | GET/PUT/PATCH/DELETE | `/api/v1/files/{file_id}` | Read, write raw Markdown, PATCH `{path}`, `{pinned}`, and/or `{color}`, delete |
 | GET | `/api/v1/files/{file_id}/links` | Outgoing links, backlinks, relationships and inverses |
 | GET | `/api/v1/files/{file_id}/suggestions` | Pending suggestions; stale rows are dropped |
-| GET | `/api/v1/search?q=` | Keyword search across spaces; optional `space_id` and `tag`. Hits include `tags` |
+| GET | `/api/v1/search?q=` | Hybrid search across spaces (max-normalized `ts_rank` + embedding cosine). Optional `space_id` and `tag`. Hits include `tags` and `preview` |
 | POST | `/api/v1/suggestions/{id}/accept` | Apply a suggestion |
 | POST | `/api/v1/suggestions/{id}/reject` | Drop a suggestion |
 | GET | `/api/v1/tags` | Tag counts; optional `space_id` |
@@ -71,7 +71,9 @@ Owner routes: `GET /mcp/api-keys` and `GET /mcp/connections` include `space_ids`
 
 Suggestion list items are `{id, file_id, op, line, expected, new_text, base_sha256, created_by, created_by_name}`. `created_by_name` is the API key name or OAuth client name.
 
-Not in this layer: sync endpoints, attachments, embeddings, semantic search.
+Not in this layer: sync endpoints, attachments.
+
+Search loads `embedding-model/flit-embed-v3` (or `FLIT_EMBED_MODEL_DIR`). Each note is chunked by the bundle; only the 384-d vectors are stored, keyed by `file_id` and `space_id`. Keyword `ts_rank` is divided by the best hit in that query, then added to cosine. Semantic neighbours below cosine 0.2 are dropped; keyword hits stay. Results are capped at 20. If the model or `torch` is missing, search falls back to lexical ranking.
 
 ## Schema
 
@@ -85,4 +87,5 @@ Not in this layer: sync endpoints, attachments, embeddings, semantic search.
 | `note_links` | Parsed links |
 | `note_relationships` | Derived typed edges |
 | `note_tags` | Display tag plus `tag_lower` |
+| `note_embeddings` | Per-chunk vectors for a file; rebuilt on write |
 | `sync_events` | Per-space change feed for a later sync API |

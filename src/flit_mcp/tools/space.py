@@ -64,7 +64,7 @@ async def _file_payload(db, row) -> dict[str, Any]:
 
 @flit_mcp_router.tool()
 async def search(
-    query: Annotated[str, Field(description="Keyword query over path, title, body, and tags.")],
+    query: Annotated[str, Field(description="Hybrid query over path, title, body, tags, and embeddings.")],
     space_id: Annotated[str | None, Field(description="Optional space ULID filter.")] = None,
 ) -> list[dict[str, Any]]:
     ctx = get_current_mcp_auth()
