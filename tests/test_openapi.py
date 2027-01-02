@@ -65,8 +65,9 @@ def test_register_is_public():
 
 
 def test_root_is_not_the_web_app(test_client):
-    response = test_client.get("/")
-    assert response.status_code == 404
+    response = test_client.get("/", follow_redirects=False)
+    assert response.status_code == 301
+    assert response.headers["location"] == "https://flit-pkm.com/"
 
 
 def test_http_bearer_scheme_documented():

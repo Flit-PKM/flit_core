@@ -3,9 +3,11 @@ import logging
 
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -37,6 +39,7 @@ from sqlalchemy import text
 
 from config import settings
 from database.engine import engine
+from public_url import web_redirect_url
 from exceptions import (
     BaseAppException,
     NotFoundError,
@@ -95,6 +98,39 @@ def custom_openapi():
 app.openapi = custom_openapi
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Unmatched browser paths used to be served by the web app on this host.
+# Keep API/MCP/OAuth/docs/health 404s; send other GET/HEAD misses to WEB_ORIGIN.
+_WEB_REDIRECT_SKIP_PREFIXES = (
+    "/api",
+    "/mcp",
+    "/.well-known",
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+    "/health",
+)
+
+
+def _skip_web_redirect(path: str) -> bool:
+    return any(
+        path == prefix or path.startswith(prefix + "/")
+        for prefix in _WEB_REDIRECT_SKIP_PREFIXES
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_or_web_redirect(request: Request, exc: StarletteHTTPException):
+    if (
+        exc.status_code == status.HTTP_404_NOT_FOUND
+        and request.method in {"GET", "HEAD"}
+        and not _skip_web_redirect(request.url.path)
+    ):
+        return RedirectResponse(
+            url=web_redirect_url(request.url.path, request.url.query),
+            status_code=status.HTTP_301_MOVED_PERMANENTLY,
+        )
+    return await http_exception_handler(request, exc)
 
 
 @app.get("/api/health", tags=["health"])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 from config import settings
 from exceptions import ValidationError
 
@@ -9,6 +11,23 @@ from exceptions import ValidationError
 def web_origin() -> str:
     """Public origin of the Flit web app."""
     return (settings.WEB_ORIGIN or "https://flit-pkm.com").strip().rstrip("/")
+
+
+def web_redirect_url(path: str, query: str = "") -> str:
+    """Absolute web-app URL for a request path. Always stays on WEB_ORIGIN."""
+    origin = web_origin()
+    if not path.startswith("/"):
+        path = "/" + path
+    url = f"{origin}{path}"
+    if query:
+        url = f"{url}?{query}"
+    parsed = urlparse(url)
+    expected = urlparse(origin)
+    if parsed.scheme != expected.scheme or parsed.netloc != expected.netloc:
+        url = f"{origin}/"
+        if query:
+            url = f"{url}?{query}"
+    return url
 
 
 def public_base_url() -> str:
