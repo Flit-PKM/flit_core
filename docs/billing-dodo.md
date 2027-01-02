@@ -58,7 +58,9 @@ Webhooks use the [Standard Webhooks](https://standardwebhooks.com/) spec. The ba
 
 ## Entitlement
 
-When billing is configured (`DODO_PAYMENTS_API_KEY` plus at least one plan product ID), MCP usage requires `plan_subscriptions.status == active` or a non-expired access-code grant.
+When billing is configured (`DODO_PAYMENTS_API_KEY` plus at least one plan product ID), agent connections (MCP) and app sync require `plan_subscriptions.status == active` or a non-expired access-code grant. Plain web access stays free.
+
+Unpaid gated routes return HTTP 402 with `{"detail": "Agent connections need Flit Core"}` or `{"detail": "App sync needs Flit Core"}`. MCP OAuth consent shows the agent-connections message instead of granting. Existing keys and connections are kept and work again after the account is paid.
 
 Subscription states from Dodo: `active`, `on_hold`, `cancelled`, `expired`, `pending`. Only `active` grants access.
 

@@ -89,6 +89,10 @@ async def refresh_access_token(
     if as_utc_aware(refresh_token.expires_at) < utcnow():
         raise AuthenticationError("Refresh token expired")
 
+    from service.entitlement import require_sync_entitlement
+
+    await require_sync_entitlement(session, refresh_token.user_id)
+
     result = await session.execute(
         select(OAuthAccessToken).where(OAuthAccessToken.id == refresh_token.access_token_id)
     )

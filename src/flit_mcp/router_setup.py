@@ -5,10 +5,12 @@ from pathlib import Path
 
 from config import settings
 from database.engine import AsyncSessionFactory
-from exceptions import AuthorizationError, BusinessLogicError, ValidationError
+from exceptions import BusinessLogicError, ValidationError
 import fastapi_mcp_router.router as mcp_router_mod
 from fastapi_mcp_router import MCPRouter
+from fastapi.responses import JSONResponse
 from fastapi_mcp_router.exceptions import MCPError
+from starlette.requests import Request
 from flit_mcp.auth.context import McpAuthContext
 from flit_mcp.auth.contextvar import mcp_auth_ctx_var, mcp_instructions_var
 from flit_mcp.auth.resolve import resolve_mcp_auth
@@ -16,11 +18,7 @@ from flit_mcp.oauth.metadata import oauth_protected_resource_metadata
 from flit_mcp.rate_limit import check_mcp_rate_limit
 from flit_mcp.server_info import MCP_SERVER_NAME, MCP_SERVER_VERSION
 from flit_mcp.tool_access import mcp_tool_filter
-from service.entitlement import (
-    ENTITLEMENT_REQUIRED_DETAIL,
-    MCP_ENTITLEMENT_JSONRPC_CODE,
-    require_active_entitlement,
-)
+from service.entitlement import AGENT_CONNECTIONS_DETAIL, has_entitlement
 from service.mcp_oauth import mcp_issuer
 from service.space_access import list_allowed_spaces
 
@@ -46,15 +44,6 @@ async def _mcp_auth_validator(
                     bool(api_key),
                 )
                 return False
-            try:
-                await require_active_entitlement(session, ctx.user_id)
-            except AuthorizationError:
-                await session.rollback()
-                # MCPError → JSON-RPC -32003 (auth runs before body parse, so id may be null)
-                raise MCPError(
-                    code=MCP_ENTITLEMENT_JSONRPC_CODE,
-                    message=ENTITLEMENT_REQUIRED_DETAIL,
-                )
             check_mcp_rate_limit(ctx.user_id)
             spaces = await list_allowed_spaces(session, ctx)
             await session.commit()
@@ -69,6 +58,37 @@ async def _mcp_auth_validator(
         except Exception:
             await session.rollback()
             raise
+
+
+def _mcp_request_token(request: Request) -> str | None:
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            return token
+    api_key = request.headers.get("x-api-key")
+    if api_key and api_key.strip():
+        return api_key.strip()
+    return None
+
+
+async def unpaid_mcp_response(request: Request) -> JSONResponse | None:
+    """HTTP 402 when a valid MCP credential belongs to an unpaid account."""
+    if request.url.path.rstrip("/") != "/mcp":
+        return None
+    token = _mcp_request_token(request)
+    if not token:
+        return None
+    async with AsyncSessionFactory() as session:
+        ctx = await resolve_mcp_auth(session, token)
+        if not ctx:
+            return None
+        if await has_entitlement(session, ctx.user_id):
+            return None
+    return JSONResponse(
+        status_code=402,
+        content={"detail": AGENT_CONNECTIONS_DETAIL},
+    )
 
 
 def _skill_guidance() -> str:

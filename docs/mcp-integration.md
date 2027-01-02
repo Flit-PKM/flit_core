@@ -31,7 +31,7 @@ Authorization: Bearer <token>
 
 ## Authentication
 
-OAuth and API keys work as before. Scopes remain `read`, `propose`, and `apply`. When billing is configured, MCP calls require an active subscription or access-code grant.
+OAuth and API keys work as before. Scopes remain `read`, `propose`, and `apply`. When billing is configured, creating an API key, completing MCP OAuth, and every MCP call require an active subscription or access-code grant. Unpaid requests return HTTP 402 with `Agent connections need Flit Core`.
 
 ## Resources
 

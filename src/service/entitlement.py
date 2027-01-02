@@ -2,19 +2,15 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from exceptions import AuthorizationError
+from exceptions import PaymentRequiredError
 from service.access_code import get_active_access_grant
 from service.billing import SUBSCRIPTION_STATUS_ACTIVE, get_subscription_for_user
 
-ENTITLEMENT_REQUIRED_DETAIL = (
-    "An active subscription or access code is required to use this feature."
-)
-
-# JSON-RPC error code when MCP usage is blocked for missing entitlement.
-MCP_ENTITLEMENT_JSONRPC_CODE = -32003
+AGENT_CONNECTIONS_DETAIL = "Agent connections need Flit Core"
+APP_SYNC_DETAIL = "App sync needs Flit Core"
 
 
-async def user_has_active_entitlement(db: AsyncSession, user_id: int) -> bool:
+async def has_entitlement(db: AsyncSession, user_id: int) -> bool:
     """True when billing is off, or user has active subscription or access-code grant."""
     from service.billing import is_billing_configured
 
@@ -27,8 +23,24 @@ async def user_has_active_entitlement(db: AsyncSession, user_id: int) -> bool:
     return grant is not None
 
 
-async def require_active_entitlement(db: AsyncSession, user_id: int) -> None:
-    """Raise AuthorizationError (403) when billing is on and user lacks entitlement."""
-    if await user_has_active_entitlement(db, user_id):
+# Existing name used by older call sites.
+user_has_active_entitlement = has_entitlement
+
+
+async def require_agent_entitlement(db: AsyncSession, user_id: int) -> None:
+    """Raise PaymentRequiredError (402) when agent connections need a paid account."""
+    if await has_entitlement(db, user_id):
         return
-    raise AuthorizationError(ENTITLEMENT_REQUIRED_DETAIL)
+    raise PaymentRequiredError(AGENT_CONNECTIONS_DETAIL)
+
+
+async def require_sync_entitlement(db: AsyncSession, user_id: int) -> None:
+    """Raise PaymentRequiredError (402) when app sync needs a paid account."""
+    if await has_entitlement(db, user_id):
+        return
+    raise PaymentRequiredError(APP_SYNC_DETAIL)
+
+
+async def require_active_entitlement(db: AsyncSession, user_id: int) -> None:
+    """Raise PaymentRequiredError (402) when billing is on and user lacks entitlement."""
+    await require_agent_entitlement(db, user_id)

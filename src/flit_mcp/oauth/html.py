@@ -417,6 +417,31 @@ def login_html(
     return _page_shell(title="Flit — Sign in", body=body)
 
 
+def paid_required_html(
+    *,
+    state: str,
+    client_name: str,
+    redirect_uri: str,
+    logo_uri: str | None = None,
+    message: str,
+) -> str:
+    safe_state = html.escape(state, quote=True)
+    body = f"""{_flit_header(title="Flit Core required", subtitle="Upgrade to connect this app")}
+<div class="mcp-oauth-body">
+  <p><strong>{html.escape(client_name)}</strong> wants to connect to your Flit account.</p>
+  {_client_logo_block(logo_uri)}
+  {_localhost_warning(redirect_uri)}
+  <p class="mcp-oauth-error">{html.escape(message)}</p>
+</div>
+<form class="mcp-oauth-form" method="post" action="/mcp/oauth/consent">
+  <input type="hidden" name="state" value="{safe_state}" />
+  <div class="mcp-oauth-actions">
+    <button class="mcp-oauth-btn mcp-oauth-btn-secondary" name="action" value="deny" type="submit">Cancel</button>
+  </div>
+</form>"""
+    return _page_shell(title="Flit — Upgrade required", body=body)
+
+
 def consent_html(
     *,
     state: str,

@@ -215,10 +215,13 @@ def _fetch_plans_from_dodo() -> list[dict[str, Any]]:
     Returns plans in fixed order. Each plan has plan_type and show_discounted_badge (annual only).
     Sync, runs in thread.
     """
+    slots = _get_plan_slots()
+    if not slots:
+        return []
     client = _get_dodo_client()
     plans: list[dict[str, Any]] = []
 
-    for plan_type, product_id in _get_plan_slots():
+    for plan_type, product_id in slots:
         try:
             product = client.products.retrieve(product_id)
         except Exception as e:

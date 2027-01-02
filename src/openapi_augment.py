@@ -19,8 +19,8 @@ CORE_DESCRIPTION = """Flit PKM backend API.
 4. Call protected routes with header: `Authorization: Bearer <access_token>`.
 5. **Sliding renewal:** `POST /api/auth/refresh` with the current Bearer token issues a new login JWT (still-valid tokens only; not OAuth/MCP refresh). Replace the stored token; the previous JWT stays valid until its own `exp`.
 
-**Connected apps** use OAuth tokens from `POST /api/connect/exchange` with `scope` `read` or `apply`. Space sync endpoints are not available yet.
-**MCP** (when enabled) accepts MCP OAuth tokens or user API keys (`flit_mcp_…`). Space MCP tools are not registered yet.
+**Connected apps** use OAuth tokens from `POST /api/connect/exchange` with `scope` `read` or `apply`. When billing is configured, connect/exchange/refresh require a paid account (HTTP 402). Space sync endpoints are not available yet.
+**MCP** (when enabled) accepts MCP OAuth tokens or user API keys (`flit_mcp_…`). When billing is configured, agent connections require a paid account (HTTP 402).
 
 ## Getting started
 

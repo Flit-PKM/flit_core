@@ -5,7 +5,7 @@ Business logic for spaces, billing, OAuth, MCP tokens, newsletters.
 ## File map
 
 - `space_*.py` — space files, parse/index, search, suggestions, export ZIP import
-- `billing.py` / `entitlement.py` — Dodo + access-code gating
+- `billing.py` / `entitlement.py` — Dodo + access-code gating (`has_entitlement`)
 - `oauth.py` / `mcp_oauth.py` — connected-app vs MCP token issuance
 - `user_hard_delete.py` / `user_prune.py` — destructive cleanup
 - `newsletter_campaign.py` — admin mailing-list sends

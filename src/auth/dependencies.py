@@ -9,7 +9,7 @@ from auth.jwt import decode_login_token_claims
 from database.session import get_async_session
 from flit_mcp.scopes import APPLY_SCOPE, READ_SCOPE, tier_includes
 from models.user import User
-from service.entitlement import require_active_entitlement
+from service.entitlement import require_sync_entitlement
 from service.oauth import validate_access_token
 from service.revoked_jwt import is_jti_revoked
 from service.user import get_user_by_email
@@ -53,6 +53,7 @@ async def get_sync_oauth_context(
             headers={"WWW-Authenticate": "Bearer"},
         )
     connected_app_id, user_id, scopes_raw = result
+    await require_sync_entitlement(db, user_id)
     return OAuthContext(
         user_id=user_id, connected_app_id=connected_app_id, scopes_raw=scopes_raw
     )
@@ -97,6 +98,7 @@ async def get_api_bearer_context(
     oauth_result = await validate_access_token(db, token)
     if oauth_result:
         _app_id, user_id, scopes_raw = oauth_result
+        await require_sync_entitlement(db, user_id)
         return ApiBearerContext(
             user_id=user_id, auth_kind="connected_app", scopes_raw=scopes_raw
         )
@@ -121,8 +123,8 @@ async def require_active_subscription_for_sync(
     oauth_ctx: OAuthContext = Depends(get_sync_oauth_context),
     db: AsyncSession = Depends(get_async_session),
 ) -> None:
-    """Require entitlement for sync routes. Raises 403 when billing is configured and user lacks it."""
-    await require_active_entitlement(db, oauth_ctx.user_id)
+    """Require entitlement for sync routes. Raises 402 when billing is configured and user lacks it."""
+    await require_sync_entitlement(db, oauth_ctx.user_id)
 
 
 async def get_current_user(

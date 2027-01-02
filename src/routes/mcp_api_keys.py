@@ -12,6 +12,7 @@ from exceptions import NotFoundError, ValidationError
 from models.user import User
 from schemas.mcp_api_key import McpApiKeyCreate, McpApiKeyCreated, McpApiKeyRead
 from schemas.mcp_space_grant import McpSpaceIds
+from service.entitlement import require_agent_entitlement
 from service.mcp_api_key import create_mcp_api_key, list_mcp_api_keys, revoke_mcp_api_key
 from service.space_access import list_agent_space_ids, set_api_key_spaces
 
@@ -34,6 +35,7 @@ async def create_api_key(
 ) -> McpApiKeyCreated:
     """Create a user-managed MCP API key (plaintext shown once). Requires JWT."""
     _require_mcp_enabled()
+    await require_agent_entitlement(db, current_user.id)
     try:
         row, plaintext = await create_mcp_api_key(
             db,
